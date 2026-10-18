@@ -5,10 +5,11 @@ A phone-friendly web app for recording a church's weekly **tithes, offerings, se
 ## What it does
 
 - **Home** – automatically opens the report for the current week. Each report is named after its Sunday (the week runs Monday–Sunday) and is **due the following Monday**. Reports are marked Open, Due today, Overdue or Submitted.
-- **Cash In (Receipts)** – a spreadsheet-style sheet with one row per giver: Tithes, Offering, Seed/Sowing, Other Receipts (with a "Specify" fund column) and a row total. Unnamed plate collection goes on the **Loose / Plate Offering** line.
+- **Cash In** – a **Midweek Service** block (Wednesday totals for Tithes, Offering, Sowing) and a spreadsheet-style **Sunday Service** sheet with one row per giver: Tithes, Offering, Sowing, Ministry Support, Others (with a "Specify" column) and a row total. Unnamed giving goes on the **No Name** line.
 - **Cash Out (Disbursements)** – Date, Voucher/OR No., Particulars, Account, Received By and Amount.
-- **Summary** – a *Weekly Statement of Receipts and Disbursements*: beginning cash, receipts by type, disbursements by account, ending cash on hand. It also has receipts by giver, a cash count by denomination with Over/(Short), review checks, and signature lines (Prepared by, Counted/Verified by, Noted/Approved by).
-- **Download Excel** – one `.xlsx` workbook with Summary, Cash In and Cash Out sheets (totals are live `SUM` formulas).
+- **Summary** – a *Statement of Account* in the same order as the church's "Statements of Accounts per Service" workbook: Previous Statement Cash On Hand, Cash In (midweek and Sunday), Cash Out lines, Total Cash In − Total Cash Out, Cash On Hand, and a cash count by denomination with Over/(Short). It also has review checks and signature lines (Prepared by, Counted/Verified by, Noted/Approved by).
+- **Download Excel** – one week's statement tab in the same layout as the church workbook (live `SUM` formulas), or **Download all** for a workbook with a Summary tab plus one tab per week.
+- **Import your Excel statements** – upload the "Statements of Accounts per Service" workbook (Settings, or Givers → Import). Each tab becomes a weekly report (Wednesday-only tabs join that week's Sunday), names become the givers list with spellings of the same person grouped together, and Cash On Hand is checked against the workbook.
 - **Givers list** – a database of names with fuzzy suggestions while typing (handles typos, initials, word order and titles like Bro./Sis./Ptr.). You can edit names, add other spellings, view each person's giving history, find **possible duplicates** and **merge** two or more names into one person. Import from pasted text, CSV or Excel. Export to CSV.
 - **Beginning balance** carries forward from the previous report automatically (can be entered manually for the first week).
 - **Submit** locks a report; **Reopen** unlocks it.
