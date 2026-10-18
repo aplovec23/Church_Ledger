@@ -226,7 +226,10 @@ table.st tr.neg td.a { color: var(--out); }
 /* Modal + toast */
 .modal-bg { position: fixed; inset: 0; z-index: 60; background: rgba(10,12,18,.45); display: grid; place-items: center; padding: 16px; }
 .modal { background: var(--sheet); border-radius: 14px; width: min(560px, 100%); max-height: 88vh; overflow: auto; padding: 18px; display: grid; gap: 14px; box-shadow: var(--shadow); }
-.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(18px + env(safe-area-inset-bottom, 0px)); z-index: 70; background: var(--ink); color: var(--paper); padding: 10px 16px; border-radius: 10px; font-size: .9rem; max-width: calc(100vw - 32px); }
+.toast-btn { margin-left: 14px; border: 0; background: transparent; color: var(--accent-soft); font-weight: 700; font-size: 1rem; padding: 6px 4px; cursor: pointer; text-decoration: underline; }
+.minus { width: 30px; height: 30px; border-radius: 50%; border: 0; background: var(--out-soft); color: var(--out); font-size: 1.3rem; font-weight: 700; line-height: 1; cursor: pointer; display: inline-grid; place-items: center; }
+.minus:active { background: var(--out); color: var(--paper); }
+.toast { display: flex; align-items: center; position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(18px + env(safe-area-inset-bottom, 0px)); z-index: 70; background: var(--ink); color: var(--paper); padding: 10px 16px; border-radius: 10px; font-size: .9rem; max-width: calc(100vw - 32px); }
 .empty { text-align: center; padding: 26px 12px; display: grid; gap: 10px; justify-items: center; }
 .loading { min-height: 60vh; display: grid; place-items: center; color: var(--muted); }
 textarea { resize: vertical; }
@@ -692,7 +695,6 @@ function weekChecks(w) {
   if (outBad.length) out.push(`${outBad.length} Cash Out row(s) are missing a date, particulars, or "Received by".`);
   const outRange = w.cashOut.filter((r) => r.date && (r.date < addDays(w.id, -6) || r.date > addDays(w.id, 1)));
   if (outRange.length) out.push(`${outRange.length} expense date(s) fall outside this week (${periodLabel(w.id)}).`);
-  if (t.hasCount && t.counted !== t.end) out.push(`Cash count ${money(t.counted)} does not match Cash On Hand ${money(t.end)} (difference ${money(t.counted - t.end)}).`);
   if (t.end < 0) out.push(`Cash On Hand is negative (${money(t.end)}). Check the beginning balance or disbursements.`);
   return out;
 }
@@ -867,12 +869,11 @@ function sheetIn(w, locked) {
     const shown = g ? g.name : r.name || "";
     const flag = !g && r.name ? `<button class="flag" data-fix-name="${r.id}" title="Not in givers list">New?</button>` : "";
     return `<tr data-row="${r.id}">
-      <td class="rn">${i + 1}</td>
+      <td class="rn">${locked ? i + 1 : `<button class="minus" data-del-in="${r.id}" aria-label="Remove row ${i + 1}">−</button>`}</td>
       <td class="sticky2 w-name"><div class="namecell"><input id="n_${r.id}" data-in-name="${r.id}" value="${esc(shown)}" placeholder="Name" autocomplete="off" ${dis}>${flag}</div></td>
       ${IN_COLS.map(([k]) => amtCell(`data-in-amt="${r.id}" data-k="${k}"`, `${k}_${r.id}`, r[k])).join("")}
       <td class="w-note"><input id="on_${r.id}" data-in-note="${r.id}" value="${esc(r.otherNote || "")}" placeholder="${r.other ? "What for?" : ""}" list="otherFunds" ${dis}></td>
       <td class="calc w-amt" data-rowtotal="${r.id}">${money(rowTotal(r), false)}</td>
-      <td class="act">${locked ? "" : `<button class="iconbtn" data-del-in="${r.id}" aria-label="Delete row">✕</button>`}</td>
     </tr>`;
   }).join("");
   const funds = [...new Set(Object.values(state.weeks).flatMap((x) => (x.cashIn || []).map((r) => r.otherNote).filter(Boolean)).concat(["Building Fund", "Missions", "Love Gift", "Thanksgiving", "Pledge"]))];
@@ -889,17 +890,17 @@ function sheetIn(w, locked) {
   <b>Sunday</b>
   <datalist id="otherFunds">${funds.map((f) => `<option value="${esc(f)}">`).join("")}</datalist>
   <div class="scroll"><table class="sheet" id="sheetIn">
-    <thead><tr><th class="rn">#</th><th class="sticky2">Name</th>${IN_COLS.map(([, l]) => `<th>${l}</th>`).join("")}<th>Others for</th><th>Total</th><th></th></tr></thead>
+    <thead><tr><th class="rn"></th><th class="sticky2">Name</th>${IN_COLS.map(([, l]) => `<th>${l}</th>`).join("")}<th>Others for</th><th>Total</th></tr></thead>
     <tbody>${rows}
-      ${locked ? "" : `<tr class="addrow"><td class="rn"></td><td class="sticky2" colspan="1"><button class="btn add" data-action="add-in">+ Add name</button></td><td colspan="8"></td></tr>`}
+      ${locked ? "" : `<tr class="addrow"><td class="rn"></td><td class="sticky2" colspan="1"><button class="btn add" data-action="add-in">+ Add name</button></td><td colspan="7"></td></tr>`}
       <tr class="special"><td class="rn"></td><td class="sticky2 txt"><b>No Name</b></td>
         ${IN_COLS.map(([k]) => amtCell(`data-nn="${k}"`, "nn_" + k, nn[k])).join("")}
         <td class="w-note"><input id="nn_note" data-nn-note value="${esc(nn.otherNote || "")}" placeholder="${nn.other ? "What for?" : ""}" list="otherFunds" ${dis}></td>
-        <td class="calc" id="nnTotal">${money(t.noNameTotal, false)}</td><td></td></tr>
+        <td class="calc" id="nnTotal">${money(t.noNameTotal, false)}</td></tr>
     </tbody>
     <tfoot><tr><td class="rn"></td><td class="sticky2 txt">Total</td>
       ${IN_COLS.map(([k]) => `<td class="calc" id="tot_${k}">${money(t.sun[k], false)}</td>`).join("")}<td></td>
-      <td class="calc" id="tot_sun">${money(t.sunTotal, false)}</td><td></td></tr></tfoot>
+      <td class="calc" id="tot_sun">${money(t.sunTotal, false)}</td></tr></tfoot>
   </table></div>
   <div class="grand">Total cash in <b class="num" id="tot_all">${money(t.receipts)}</b></div>`;
 }
@@ -908,21 +909,20 @@ function sheetOut(w, locked) {
   const t = weekTotals(w); const dis = locked ? "disabled" : "";
   const accts = state.settings.accounts || DEFAULT_ACCOUNTS;
   const rows = w.cashOut.map((r, i) => `<tr data-row="${r.id}">
-    <td class="rn">${i + 1}</td>
+    <td class="rn">${locked ? i + 1 : `<button class="minus" data-del-out="${r.id}" aria-label="Remove row ${i + 1}">−</button>`}</td>
     <td class="sticky2 w-date"><input type="date" id="d_${r.id}" data-out="${r.id}" data-k="date" value="${esc(r.date || "")}" ${dis}></td>
     <td class="w-amt"><input class="amt" id="am_${r.id}" inputmode="decimal" data-out="${r.id}" data-k="amount" value="${amtInput(r.amount)}" placeholder="0" ${dis}></td>
     <td class="w-acct"><select id="a_${r.id}" data-out="${r.id}" data-k="account" ${dis}>
       <option value="">Choose…</option>${[...new Set([...accts, r.account].filter(Boolean))].map((a) => `<option ${a === r.account ? "selected" : ""}>${esc(a)}</option>`).join("")}</select></td>
     <td class="w-desc"><input id="ds_${r.id}" data-out="${r.id}" data-k="description" value="${esc(r.description || "")}" placeholder="What for?" ${dis}></td>
     <td class="w-note"><input id="rb_${r.id}" data-out="${r.id}" data-k="receivedBy" value="${esc(r.receivedBy || "")}" placeholder="Name" ${dis}></td>
-    <td class="act">${locked ? "" : `<button class="iconbtn" data-del-out="${r.id}" aria-label="Delete row">✕</button>`}</td>
   </tr>`).join("");
   return `
   <div class="scroll"><table class="sheet">
-    <thead><tr><th class="rn">#</th><th class="sticky2">Date</th><th>Amount</th><th>Type</th><th>Description</th><th>Received by</th><th></th></tr></thead>
+    <thead><tr><th class="rn"></th><th class="sticky2">Date</th><th>Amount</th><th>Type</th><th>Description</th><th>Received by</th></tr></thead>
     <tbody>${rows}
-      ${locked ? "" : `<tr class="addrow"><td class="rn"></td><td class="sticky2"><button class="btn add" data-action="add-out">+ Add expense</button></td><td colspan="5"></td></tr>`}</tbody>
-    <tfoot><tr><td class="rn"></td><td class="sticky2 txt">Total</td><td class="calc" id="tot_out">${money(t.disb, false)}</td><td colspan="4"></td></tr></tfoot>
+      ${locked ? "" : `<tr class="addrow"><td class="rn"></td><td class="sticky2"><button class="btn add" data-action="add-out">+ Add expense</button></td><td colspan="4"></td></tr>`}</tbody>
+    <tfoot><tr><td class="rn"></td><td class="sticky2 txt">Total</td><td class="calc" id="tot_out">${money(t.disb, false)}</td><td colspan="3"></td></tr></tfoot>
   </table></div>`;
 }
 
@@ -956,7 +956,6 @@ function sheetSummary(w, locked) {
   const R = statementRows(w, t);
   const stRows = R.map(([l, a, k]) => k === "sec" ? `<tr class="sec"><td colspan="2">${esc(l)}</td></tr>`
     : `<tr class="${k === "item" ? "" : k}${a < 0 ? " neg" : ""}"><td class="${k === "item" ? "ind" : ""}">${esc(l)}</td><td class="a">${money(a)}</td></tr>`).join("");
-  const denoms = denomList();
   const giverRows = w.cashIn.filter((r) => rowTotal(r) > 0).map((r) => ({ name: (r.giverId && state.givers[r.giverId]?.name) || r.name || "(no name)", r }));
   if (t.noNameTotal) giverRows.push({ name: "No Name", r: w.noName });
   const acct = Object.entries(t.byAccount).sort((a, b) => b[1] - a[1]);
@@ -977,13 +976,6 @@ function sheetSummary(w, locked) {
           ${giverRows.map(({ name, r }) => `<tr><td>${esc(name)}</td>${IN_COLS.map(([k]) => `<td class="a">${r[k] ? money(r[k], false) : "–"}</td>`).join("")}</tr>`).join("") || `<tr><td colspan="6" class="muted">No entries yet.</td></tr>`}
         </table></div>
         ${acct.length ? `<span class="label">Cash Out by account</span><table class="st small">${acct.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="a">${money(v)}</td></tr>`).join("")}</table>` : ""}
-      </div>
-      <div class="panel"><span class="label">Cash count</span>
-        <div class="denoms">${denoms.map((d) => { const q = parseInt((w.count || {})[d]) || 0; return `<div class="denom"><label for="cnt_${String(d).replace(".", "_")}">${esc(state.settings.currency)}${d < 1 ? d.toFixed(2) : d}</label>
-          <input id="cnt_${String(d).replace(".", "_")}" inputmode="numeric" data-count="${d}" value="${q || ""}" placeholder="pcs" ${dis}><div class="sub">${money(Math.round(d * 100) * q, false)}</div></div>`; }).join("")}</div>
-        <table class="st"><tr><td>Total cash counted</td><td class="a" id="countTotal">${money(t.counted)}</td></tr>
-          <tr><td>Cash On Hand per statement</td><td class="a">${money(t.end)}</td></tr>
-          <tr class="sub ${t.counted - t.end < 0 ? "neg" : ""}"><td>Over / (Short)</td><td class="a" id="countVar">${t.hasCount ? money(t.counted - t.end) : "—"}</td></tr></table>
       </div>
     </div>
 
@@ -1060,7 +1052,6 @@ function viewSettings() {
       <div class="field"><label class="small" for="setC">Counter / Auditor (Verified by)</label><input id="setC" data-set="counter" value="${esc(s.counter)}"></div>
       <div class="field"><label class="small" for="setP">Pastor (Approved by)</label><input id="setP" data-set="pastor" value="${esc(s.pastor)}"></div>
     </div>
-    <div class="field"><label class="small" for="setD">Cash count denominations (comma separated)</label><input id="setD" data-set="denominations" value="${esc(s.denominations)}"></div>
     <div class="field"><label class="small" for="setA">Disbursement accounts (one per line)</label><textarea id="setA" data-set="accounts" rows="9">${esc((s.accounts || []).join("\n"))}</textarea></div>
   </section>
   <section class="panel"><h3>Google Drive</h3>
@@ -1134,8 +1125,8 @@ document.addEventListener("click", (e) => {
   if (d.openWeek) return go("report", { weekId: d.openWeek, tab: d.tab || ui.tab || "in" });
   if (d.weekNav) return go("report", { weekId: d.weekNav });
   if (d.tabBtn) { ui.tab = d.tabBtn; return render(); }
-  if (d.delIn) return mutateWeek((w) => { w.cashIn = w.cashIn.filter((r) => r.id !== d.delIn); });
-  if (d.delOut) return mutateWeek((w) => { w.cashOut = w.cashOut.filter((r) => r.id !== d.delOut); });
+  if (d.delIn) return removeRow("cashIn", d.delIn);
+  if (d.delOut) return removeRow("cashOut", d.delOut);
   if (d.fixName) return fixNameDialog(d.fixName);
   if (d.editGiver) return giverDialog(d.editGiver);
   if (d.mergePair) return mergeDialog(d.mergePair.split(","));
@@ -1203,9 +1194,6 @@ document.addEventListener("input", (e) => {
   if ("mw" in d) { w.midweek[d.mw] = d.mw === "date" ? el.value : Math.max(0, cents(el.value)); Store.saveWeek(w, 500); return refreshInTotals(w); }
   if ("out" in d) { const r = w.cashOut.find((x) => x.id === d.out); r[d.k] = d.k === "amount" ? Math.max(0, cents(el.value)) : el.value; Store.saveWeek(w, 500);
     if (d.k === "amount") { const t = $("#tot_out"); if (t) t.textContent = money(weekTotals(w).disb, false); } return; }
-  if ("count" in d) { w.count = w.count || {}; w.count[d.count] = parseInt(el.value) || 0; Store.saveWeek(w, 500);
-    const t = weekTotals(w); el.parentElement.querySelector(".sub").textContent = money(Math.round(+d.count * 100) * (parseInt(el.value) || 0), false);
-    $("#countTotal").textContent = money(t.counted); $("#countVar").textContent = money(t.counted - t.end); return; }
   if ("begin" in d) { w.beginOverride = el.value.trim() === "" ? null : cents(el.value); return Store.saveWeek(w, 500); }
   if ("wk" in d) { w[d.wk] = el.value; return Store.saveWeek(w, 500); }
   if ("gq" in d) { ui.giverQuery = el.value; const pos = el.selectionStart; render(); const n = $("#gq"); n.focus(); n.setSelectionRange(pos, pos); return; }
@@ -1305,10 +1293,21 @@ function confirmDialog(title, body, okText, onOk, danger = false) {
   modal(`<h2>${esc(title)}</h2><div class="small">${body}</div><div class="row"><span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn ${danger ? "danger" : "primary"}" id="okBtn">${esc(okText)}</button></div>`,
     (m) => $("#okBtn", m).addEventListener("click", () => { closeModal(); onOk(); }));
 }
-function toast(msg) {
+function toast(msg, actionLabel, onAction) {
   const old = $("#toast"); old && old.remove();
-  const t = document.createElement("div"); t.id = "toast"; t.className = "toast"; t.setAttribute("role", "status"); t.textContent = msg; document.body.appendChild(t);
-  setTimeout(() => t.remove(), 3200);
+  const t = document.createElement("div"); t.id = "toast"; t.className = "toast"; t.setAttribute("role", "status");
+  const span = document.createElement("span"); span.textContent = msg; t.appendChild(span);
+  if (actionLabel) { const b = document.createElement("button"); b.className = "toast-btn"; b.textContent = actionLabel; b.onclick = () => { t.remove(); onAction(); }; t.appendChild(b); }
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), actionLabel ? 6000 : 3200);
+}
+/** Removes a Cash In / Cash Out row, with Undo for a few seconds. */
+function removeRow(kind, rowId) {
+  const w = state.weeks[ui.weekId]; if (!w) return;
+  const i = w[kind].findIndex((r) => r.id === rowId); if (i < 0) return;
+  const [row] = w[kind].splice(i, 1); Store.saveWeek(w); render();
+  const label = kind === "cashIn" ? ((row.giverId && state.givers[row.giverId]?.name) || row.name || "Row") : (row.description || "Expense");
+  toast(`Removed ${label}`, "Undo", () => { const x = state.weeks[w.id]; if (!x) return; x[kind].splice(Math.min(i, x[kind].length), 0, row); Store.saveWeek(x); render(); });
 }
 function fixNameDialog(rowId) {
   const w = state.weeks[ui.weekId]; const r = w.cashIn.find((x) => x.id === rowId); if (!r) return;
@@ -1534,14 +1533,7 @@ function buildStatementSheet(w) {
   put([]);
   const rDiff = put([null, "Total Cash In - Total Cash Out", null, null, null, null, null, f(`H${rMid}+H${rSunTot}-H${rOut}`, t.receipts - t.disb)]);
   put([]);
-  const rCoh = put([null, "Cash On Hand", f(`C${rPrev}+H${rDiff}`, t.end)]);
-  put([]);
-  // Cash count
-  put([null, "Denomination", "Pieces", "Amount"]);
-  const d0 = A.length + 1;
-  denomList().forEach((d) => { const q = parseInt((w.count || {})[d]) || 0; const rr = A.length + 1; put([null, { t: "n", v: d, z: d < 1 ? "0.00" : "#,##0" }, q || null, f(`B${rr}*C${rr}`, Math.round(d * 100) * q)]); });
-  const rCnt = put([null, "Total cash counted", null, f(`SUM(D${d0}:D${A.length})`, t.counted)]);
-  if (t.hasCount) put([null, "Over / (Short) vs Cash On Hand", null, f(`D${rCnt}-C${rCoh}`, t.counted - t.end)]);
+  put([null, "Cash On Hand", f(`C${rPrev}+H${rDiff}`, t.end)]);
   put([]);
   if (w.notes) { put([null, "Remarks: " + w.notes]); put([]); }
   put([null, "Prepared by:", null, "Counted / Verified by:", null, null, "Noted / Approved by:"]);
