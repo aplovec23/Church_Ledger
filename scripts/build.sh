@@ -15,6 +15,7 @@ cd "$(dirname "$0")/.."
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
+@@FIREBASE@@
 <style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}[hidden]{display:none!important}img{max-width:100%}</style>
 </head>
 <body>
@@ -29,5 +30,10 @@ if ("serviceWorker" in navigator && location.protocol !== "file:") {
 </body>
 </html>
 TAIL
-} > web/index.html
-echo "Built web/index.html"
+} > web/app.tmp
+# index.html: hosted build (uses Firebase when web/firebase-config.js has a config)
+sed 's#@@FIREBASE@@#<script src="firebase-config.js"></script>#' web/app.tmp > web/index.html
+# standalone.html: single-file copy that saves on the device (used for "app copy with data")
+sed 's#@@FIREBASE@@##' web/app.tmp > web/standalone.html
+rm web/app.tmp
+echo "Built web/index.html and web/standalone.html"

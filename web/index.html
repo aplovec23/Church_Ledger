@@ -9,6 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
+<script src="firebase-config.js"></script>
 <style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}[hidden]{display:none!important}img{max-width:100%}</style>
 </head>
 <body>
@@ -362,12 +363,120 @@ function fixWeek(w) {
 const state = { settings: clone(DEFAULT_SETTINGS), givers: {}, weeks: {} };
 const ui = { view: "home", weekId: null, tab: "in", giverQuery: "", selected: new Set(), pendingRender: false };
 
+// ---------- Firebase (used when web/firebase-config.js provides a config) ----------
+const FB_VER = "10.12.2";
+const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
+const Fb = {
+  on: false, auth: null, db: null, user: null, token: null,
+  loadScript(src) { return new Promise((ok, bad) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => bad(new Error("load " + src)); document.head.appendChild(s); }); },
+  provider() { const p = new firebase.auth.GoogleAuthProvider(); p.addScope(DRIVE_SCOPE); p.setCustomParameters({ prompt: "select_account" }); return p; },
+  keepToken(res) {
+    const t = res && res.credential && res.credential.accessToken;
+    if (t) { this.token = { t, exp: Date.now() + 50 * 60e3 }; try { sessionStorage.setItem("fb-drive-token", JSON.stringify(this.token)); } catch {} }
+  },
+  screen(html) { $("#nav").hidden = true; $("#main").innerHTML = `<section class="panel" style="max-width:460px;margin:40px auto;text-align:center;justify-items:center">${html}</section>`; },
+  /** Loads Firebase, waits for a signed-in member, and returns the Firestore database (or null to fall back). */
+  async start(cfg) {
+    try {
+      const base = cfg.sdkBase || `https://www.gstatic.com/firebasejs/${FB_VER}`;
+      await this.loadScript(`${base}/firebase-app-compat.js`);
+      await Promise.all([this.loadScript(`${base}/firebase-auth-compat.js`), this.loadScript(`${base}/firebase-firestore-compat.js`)]);
+    } catch { this.screen(`<h2>Can't reach the server</h2><div class="small muted">Check your internet connection, then reload this page.</div><button class="btn primary" onclick="location.reload()">Reload</button>`); return new Promise(() => {}); }
+    firebase.initializeApp(cfg);
+    this.auth = firebase.auth(); this.db = firebase.firestore(); this.on = true;
+    if (cfg.emulator) { this.auth.useEmulator(cfg.emulator.auth); const [h, p] = cfg.emulator.firestore.split(":"); this.db.useEmulator(h, +p); }
+    else { try { this.db.enablePersistence({ synchronizeTabs: true }).catch(() => {}); } catch {} }
+    try { const t = JSON.parse(sessionStorage.getItem("fb-drive-token") || "null"); if (t && t.exp > Date.now()) this.token = t; } catch {}
+    try { this.keepToken(await this.auth.getRedirectResult()); } catch {}
+    for (;;) {
+      this.user = await new Promise((ok) => { const off = this.auth.onAuthStateChanged((u) => { off(); ok(u); }); });
+      if (!this.user) { await this.signInScreen(); continue; }
+      try { await this.db.doc("settings/main").get(); return this.db; }
+      catch (e) {
+        if (e && e.code === "permission-denied") { await this.noAccessScreen(); continue; }
+        return this.db; // offline: cached data still works
+      }
+    }
+  },
+  signInScreen(msg = "") {
+    return new Promise((resolve) => {
+      let off = null; const done = () => { if (off) off(); resolve(); };
+      off = this.auth.onAuthStateChanged((u) => { if (u) done(); });
+      this.screen(`<div class="brand-mark" style="width:48px;height:48px"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3v18M7 8h10"/></svg></div>
+        <h2>Church Weekly Ledger</h2><div class="small muted">Sign in with the Google account your church added to this app.</div>
+        <button class="btn primary" id="fbSignIn">Sign in with Google</button><div class="small" id="fbMsg" style="color:var(--out)">${esc(msg)}</div>`);
+      $("#fbSignIn").onclick = async () => {
+        try { this.keepToken(await this.auth.signInWithPopup(this.provider())); done(); }
+        catch (e) {
+          if (e && /popup-blocked|operation-not-supported|web-storage/.test(e.code || "")) { await this.auth.signInWithRedirect(this.provider()); return; }
+          if (e && /popup-closed|cancelled-popup/.test(e.code || "")) return;
+          $("#fbMsg").textContent = "Sign-in failed: " + ((e && e.message) || "try again");
+        }
+      };
+    });
+  },
+  noAccessScreen() {
+    return new Promise((done) => {
+      this.screen(`<h2>No access yet</h2><div class="small">${esc(this.user.email)} is not on this app's member list.</div>
+        <div class="small muted">Ask the app owner to add this email in Settings → Members, then tap Try again.</div>
+        <div class="row" style="justify-content:center"><button class="btn primary" id="fbRetry">Try again</button><button class="btn" id="fbOut">Use another account</button></div>`);
+      $("#fbRetry").onclick = () => done();
+      $("#fbOut").onclick = async () => { await this.auth.signOut(); done(); };
+    });
+  },
+  async signOut() { try { sessionStorage.removeItem("fb-drive-token"); } catch {} await this.auth.signOut(); location.reload(); },
+  /** Gets a Google Drive access token; may open the Google sign-in popup, so call it straight from a tap. */
+  async driveToken() {
+    if (this.token && this.token.exp > Date.now()) return this.token.t;
+    try { this.keepToken(await this.user.reauthenticateWithPopup(this.provider())); }
+    catch (e) { throw { code: "drive_signin", message: (e && e.message) || "" }; }
+    if (!this.token) throw { code: "drive_signin", message: "" };
+    return this.token.t;
+  },
+  /** Same shape as the Claude connector, so the upload code works unchanged. */
+  driveAdapter() {
+    const api = async (url, opts) => {
+      const r = await fetch(url, { ...opts, headers: { ...(opts.headers || {}), Authorization: "Bearer " + (await this.driveToken()) } });
+      if (r.status === 401) { this.token = null; throw { code: "drive_signin", message: "Google sign-in expired" }; }
+      if (r.status === 404) throw { code: "tool_error", message: "The Drive folder was not found, or this account cannot add files to it." };
+      if (!r.ok) throw { code: r.status >= 500 ? "server_unavailable" : "tool_error", message: (await r.text()).slice(0, 200) };
+      return r.status === 204 ? {} : r.json();
+    };
+    return {
+      callTool: async (server, tool, input) => {
+        if (tool === "trash_file") { await api(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(input.fileId)}?supportsAllDrives=true`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ trashed: true }) }); return { payload: {} }; }
+        if (tool !== "create_file") throw { code: "bad_request", message: tool };
+        const meta = { name: input.title, parents: input.parentId ? [input.parentId] : undefined };
+        let f;
+        if (input.contentMimeType === "application/vnd.google-apps.folder") {
+          f = await api("https://www.googleapis.com/drive/v3/files?supportsAllDrives=true&fields=id,webViewLink", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...meta, mimeType: input.contentMimeType }) });
+        } else {
+          const body = input.base64Content != null ? Uint8Array.from(atob(input.base64Content), (c) => c.charCodeAt(0)) : input.textContent;
+          const form = new FormData();
+          form.append("metadata", new Blob([JSON.stringify(meta)], { type: "application/json" }));
+          form.append("file", new Blob([body], { type: input.contentMimeType }));
+          f = await api("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,webViewLink", { method: "POST", body: form });
+        }
+        return { payload: { id: f.id, viewUrl: f.webViewLink } };
+      },
+    };
+  },
+  // Members (owner only can change; see firestore.rules)
+  async members() { const s = await this.db.doc("access/members").get(); return (s.exists && s.data().emails) || []; },
+  async setMembers(list) { await this.db.doc("access/members").set({ emails: list }); },
+};
+
 // ---------- storage: shared database when hosted, else this device ----------
 const LS_KEY = "church-ledger-v1";
 const Store = {
   mode: "local", db: null, timers: {},
   async init() {
     let db = null;
+    if (window.FIREBASE_CONFIG && window.FIREBASE_CONFIG.apiKey) {
+      db = await Fb.start(window.FIREBASE_CONFIG); $("#nav").hidden = false;
+      this.mode = "db"; this.db = db; this.backend = "firebase";
+      await this.subscribe(); return;
+    }
     if (window.claude && typeof window.claude.use === "function") {
       try { db = await Promise.race([window.claude.use("db"), new Promise((r) => setTimeout(() => r(null), 6000))]); } catch { db = null; }
     }
@@ -412,7 +521,7 @@ const Store = {
   },
   write(path, data) {
     if (this.mode !== "db") { this.saveLocal(); return; }
-    this.db.doc(path).set(clone(data)).catch((e) => toast(e && e.code === "permission_denied" ? "You have view-only access, so changes are not saved." : "Save failed. Check your connection."));
+    this.db.doc(path).set(clone(data)).catch((e) => toast(e && /permission.denied/.test(e.code || "") ? "You have view-only access, so changes are not saved." : "Save failed. Check your connection."));
   },
   remove(path) {
     if (this.mode !== "db") { this.saveLocal(); return; }
@@ -578,7 +687,7 @@ function weekChecks(w) {
 function setNav() {
   document.querySelectorAll("#nav button").forEach((b) => b.setAttribute("aria-current", b.dataset.view === ui.view ? "page" : "false"));
   $("#brandName").textContent = state.settings.churchName || "Church Weekly Ledger";
-  $("#syncBadge").textContent = Store.mode === "db" ? "Shared · saved online" : "Saved on this device";
+  $("#syncBadge").textContent = Fb.on && Fb.user ? Fb.user.email : Store.mode === "db" ? "Shared · saved online" : "Saved on this device";
 }
 function render() {
   closeAC();
@@ -588,7 +697,7 @@ function render() {
   if (ui.view === "home") m.innerHTML = viewHome();
   else if (ui.view === "report") m.innerHTML = viewReport();
   else if (ui.view === "givers") m.innerHTML = viewGivers();
-  else m.innerHTML = viewSettings();
+  else { m.innerHTML = viewSettings(); loadMembers(); }
   m.querySelectorAll(".scroll").forEach((s, i) => { if (scrollers[i]) s.scrollLeft = scrollers[i]; });
   renderMergeBar();
 }
@@ -885,7 +994,7 @@ function viewSettings() {
     <div class="field"><label class="small" for="setA">Disbursement accounts (one per line)</label><textarea id="setA" data-set="accounts" rows="9">${esc((s.accounts || []).join("\n"))}</textarea></div>
   </section>
   <section class="panel"><h3>Google Drive</h3>
-    ${ui.hasDrive ? `<div class="small muted">Statements are saved as Excel files: the full-year workbook in this folder, and each week in a “Weekly Statements” folder inside it. Uses the Google Drive connected to your Claude account.</div>
+    ${ui.hasDrive ? `<div class="small muted">Statements are saved as Excel files: the full-year workbook in this folder, and each week in a “Weekly Statements” folder inside it. ${Fb.on ? "Uses the Google account you signed in with." : "Uses the Google Drive connected to your Claude account."}</div>
     <div class="field"><label class="small" for="setDrive">Drive folder link</label><input id="setDrive" data-set="driveFolder" value="${esc(s.driveFolder || "")}" placeholder="https://drive.google.com/drive/folders/…"></div>
     <label class="row small" for="setAuto"><input type="checkbox" id="setAuto" data-set-check="driveAuto" ${s.driveAuto ? "checked" : ""}> Upload automatically when a report is submitted</label>
     <div class="row"><button class="btn" data-action="drive-all">Upload all statements now</button><span class="small muted" id="driveStatus">${esc(ui.driveStatus || "")}</span></div>
@@ -893,13 +1002,19 @@ function viewSettings() {
     <div class="small muted">${s.driveAllAt ? `Last full upload: ${esc(new Date(s.driveAllAt).toLocaleString())}. ` : ""}${Object.values(state.weeks).filter((w) => w.driveFileId).length} weekly statement(s) in Drive.</div>`
     : `<div class="small muted">Open this app inside Claude, with Google Drive connected in claude.ai Settings → Connectors, to save statements straight to your Drive. Here you can still use Download Excel.</div>`}
   </section>
+  ${Fb.on ? `<section class="panel"><h3>Account & members</h3>
+    <div class="row small"><span>Signed in as <b>${esc(Fb.user.email)}</b></span><span class="spacer"></span><button class="btn small" data-action="sign-out">Sign out</button></div>
+    <div class="small muted">Only these Google accounts can open the ledger. Only the owner can change the list.</div>
+    <div id="memberList" class="small muted">Loading…</div>
+    <div class="row"><input id="memberAdd" class="btn" style="flex:1;min-width:0;text-align:left" type="email" placeholder="treasurer@gmail.com" autocomplete="off"><button class="btn" data-action="member-add">Add member</button></div>
+  </section>` : ""}
   <section class="panel"><h3>Import your Excel statements</h3>
     <div class="small muted">Upload the “Statements of Accounts per Service” workbook (one tab per service). Every tab becomes a weekly report, and the names become the givers list.</div>
     <div class="row"><label class="btn" for="stmtFile">Upload statements (.xlsx)</label><input type="file" id="stmtFile" accept=".xlsx,.xls" hidden>
       <button class="btn" data-action="export-all">Download all statements (.xlsx)</button></div>
   </section>
   <section class="panel"><h3>Backup</h3>
-    <div class="small muted">${Store.mode === "db" ? "Data is saved online and shared with everyone who can open this page." : "Data is saved in this browser only. Download a backup regularly, and restore it on another phone or computer."}</div>
+    <div class="small muted">${Store.mode === "db" ? (Fb.on ? "Data is saved online in your Firebase project and shared with the members below." : "Data is saved online and shared with everyone who can open this page.") : "Data is saved in this browser only. Download a backup regularly, and restore it on another phone or computer."}</div>
     <div class="row"><button class="btn" data-action="backup">Download backup (.json)</button>
       ${Store.mode === "db" ? `<button class="btn" data-action="app-copy">Download app copy with data (.html)</button>` : ""}
       <label class="btn" for="restoreFile">Restore from backup</label><input type="file" id="restoreFile" accept=".json,application/json" hidden>
@@ -955,6 +1070,7 @@ document.addEventListener("click", (e) => {
   if (d.editGiver) return giverDialog(d.editGiver);
   if (d.mergePair) return mergeDialog(d.mergePair.split(","));
   if (d.notDup) { const [a, bb] = d.notDup.split(","); const g = state.givers[a]; g.notSame = [...new Set([...(g.notSame || []), bb])]; Store.saveGiver(g); return render(); }
+  if (d.memberDel) return memberChange("del", d.memberDel);
   if (d.action) return action(d.action, b);
 });
 function mutateWeek(fn, rerender = true) { const w = state.weeks[ui.weekId]; fn(w); Store.saveWeek(w); if (rerender) render(); }
@@ -985,6 +1101,8 @@ function action(a) {
     case "drive-week": return saveWeekToDrive(w);
     case "drive-all": return syncAllToDrive();
     case "drive-app": return saveAppCopyToDrive();
+    case "sign-out": return Fb.signOut();
+    case "member-add": return memberChange("add");
     case "app-copy": return downloadAppCopy();
     case "sample": return loadSample();
     case "backup": return saveFile(`church-ledger-backup-${todayISO()}.json`, new Blob([JSON.stringify(state, null, 2)], { type: "application/json" }));
@@ -1075,6 +1193,21 @@ function refreshInTotals(w, r) {
   IN_COLS.forEach(([k]) => set("tot_" + k, t.sun[k])); set("tot_sun", t.sunTotal); set("nnTotal", t.noNameTotal); set("mwTotal", t.midTotal);
   const all = document.getElementById("tot_all"); if (all) all.textContent = money(t.receipts);
   const nnote = document.getElementById("nn_note"); if (nnote) nnote.placeholder = w.noName.other ? "Specify…" : "";
+}
+
+// ---------- members (Firebase) ----------
+async function loadMembers() {
+  const el = $("#memberList"); if (!el || !Fb.on) return;
+  try { const m = await Fb.members(); el.innerHTML = m.length ? m.map((e) => `<div class="row"><span>${esc(e)}</span><span class="spacer"></span><button class="btn small ghost" data-member-del="${esc(e)}">Remove</button></div>`).join("") : "Only the owner so far."; }
+  catch { el.textContent = "Could not load the member list."; }
+}
+async function memberChange(kind, email) {
+  try {
+    const list = await Fb.members();
+    if (kind === "add") { const v = String($("#memberAdd").value || "").trim().toLowerCase(); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) return toast("Enter a valid email address."); if (!list.includes(v)) list.push(v); await Fb.setMembers(list); $("#memberAdd").value = ""; toast(`Added ${v}.`); }
+    else { await Fb.setMembers(list.filter((x) => x !== email)); toast(`Removed ${email}.`); }
+    loadMembers();
+  } catch (e) { toast(/permission/.test((e && e.code) || "") ? "Only the app owner can change members." : "Could not update members."); }
 }
 
 // ---------- dialogs ----------
@@ -1369,12 +1502,14 @@ let mcpNs; // undefined = not checked yet, null = unavailable
 async function getMcp() {
   if (mcpNs !== undefined) return mcpNs;
   mcpNs = null;
+  if (Fb.on) return (mcpNs = Fb.driveAdapter());
   if (window.claude && typeof window.claude.use === "function") { try { mcpNs = await window.claude.use("mcp"); } catch { mcpNs = null; } }
   return mcpNs;
 }
 const driveFolderId = () => { const v = String(state.settings.driveFolder || "").trim(); const m = /folders\/([\w-]+)/.exec(v) || /[?&]id=([\w-]+)/.exec(v); return m ? m[1] : /^[\w-]{10,}$/.test(v) ? v : ""; };
 function driveErrorText(e) {
   switch (e && e.code) {
+    case "drive_signin": return "Google Drive needs you to sign in again. Tap the button again and allow Google Drive.";
     case "needs_reauth": return "Google Drive needs to be reconnected. Go to claude.ai Settings → Connectors and reconnect it.";
     case "server_not_connected": return "Google Drive is not connected. Add it in claude.ai Settings → Connectors.";
     case "selection_required": return "Choose which Google Drive connection to use when Claude asks, then try again.";
@@ -1426,6 +1561,7 @@ async function driveRun(label, fn) {
   if (driveBusy) return toast("An upload is already running.");
   if (!window.XLSX) return toast("The Excel library did not load. Check your internet connection.");
   if (!driveFolderId()) { go("settings"); return toast("Paste your Google Drive folder link in Settings first."); }
+  if (Fb.on) { try { await Fb.driveToken(); } catch (e) { return toast(driveErrorText(e)); } }
   const mcp = await getMcp(); if (!mcp) return toast("Uploading to Google Drive works when this app is opened in Claude. Use Download Excel instead.");
   driveBusy = true; setDriveStatus(label + "…");
   try { const msg = await fn(mcp); setDriveStatus(""); toast(msg); }

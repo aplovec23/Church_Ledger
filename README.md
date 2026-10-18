@@ -47,3 +47,30 @@ When the app is opened inside Claude and Google Drive is connected (claude.ai Se
 ## Portable copy with data
 
 **Settings → Google Drive → Save app copy + data to Drive** (or **Download app copy with data**) produces one `.html` file containing the whole app and every record. Opening it in a browser that has no ledger data yet loads that data automatically; after that it saves in that browser. A `.json` backup is saved alongside it and can be restored from **Settings → Restore from backup**.
+
+## Firebase hosting (Google sign-in, shared online data)
+
+The app runs on Firebase when `web/firebase-config.js` contains a config:
+
+- **Hosting** serves the `web/` folder at `https://<project>.web.app` (installable on phones).
+- **Google sign-in**: only the owner (set in `firestore.rules`) and the emails listed in **Settings → Account & members** can open the ledger.
+- **Firestore** stores settings, givers and weekly reports (same layout as before), with offline caching.
+- **Google Drive**: signing in also asks for Drive access limited to files this app creates, so the Drive upload buttons work directly.
+
+### One-time setup (Firebase console)
+
+1. https://console.firebase.google.com → **Create a project** (e.g. `church-ledger`). Google Analytics is not needed.
+2. **Build → Authentication → Get started → Google → Enable**, choose a support email, **Save**.
+3. **Build → Firestore Database → Create database** → location `asia-southeast1 (Singapore)` → **Start in production mode**.
+4. **Project settings (gear) → General → Your apps → Web (`</>`)** → register `Church Ledger` → copy the `firebaseConfig` values into `web/firebase-config.js`.
+5. **Deploy key**: Google Cloud console → **IAM & Admin → Service Accounts** (same project) → **Create service account** `github-deploy` with role **Firebase Admin** → open it → **Keys → Add key → JSON**. In GitHub: repo **Settings → Secrets and variables → Actions → New repository secret** named `FIREBASE_SERVICE_ACCOUNT`, paste the whole JSON.
+
+After that, every push deploys the site and the database rules (`.github/workflows/firebase-deploy.yml`).
+
+### Moving existing data in
+
+In the old app: **Settings → Download backup (.json)**. In the Firebase app, signed in as the owner: **Settings → Restore from backup**.
+
+### Testing locally
+
+`npx firebase-tools emulators:start --only auth,firestore --project demo-church`, then serve `web/` with a `firebase-config.js` that sets `projectId: "demo-church"` and `emulator: { auth: "http://127.0.0.1:9099", firestore: "127.0.0.1:8080" }`.

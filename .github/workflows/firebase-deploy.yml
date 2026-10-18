@@ -1,0 +1,40 @@
+name: Deploy to Firebase
+
+on:
+  push:
+    branches: [claude/church-tithe-offering-app-k2687a, main]
+  workflow_dispatch:
+
+concurrency:
+  group: firebase-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Read project id and check setup
+        id: setup
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          PROJECT=$(node -e "global.window={};require('./web/firebase-config.js');const c=window.FIREBASE_CONFIG;process.stdout.write(c&&c.projectId||'')")
+          if [ -z "$PROJECT" ]; then echo "web/firebase-config.js has no config yet; skipping deploy."; echo "skip=1" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ -z "$SA" ]; then echo "::warning::Add the FIREBASE_SERVICE_ACCOUNT secret to deploy."; echo "skip=1" >> "$GITHUB_OUTPUT"; exit 0; fi
+          echo "project=$PROJECT" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy hosting and database rules
+        if: steps.setup.outputs.skip != '1'
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          npx -y firebase-tools@13.29.1 deploy --only hosting,firestore:rules --project "${{ steps.setup.outputs.project }}" --non-interactive
+          rm -f "$RUNNER_TEMP/sa.json"
