@@ -137,6 +137,13 @@ main > *, .sheet-box > *, .statement > * { min-width: 0; }
 .grand { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 10px; background: var(--in-soft); color: var(--in); font-size: 1.1rem; }
 .grand b { font-size: 1.25rem; }
 .panel.mid { padding: 12px; }
+details.mid { display: block; min-width: 0; }
+details.mid > * + * { margin-top: 10px; }
+details.mid .scroll { max-width: 100%; }
+details.mid > summary { display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none; min-height: 32px; }
+details.mid > summary::-webkit-details-marker { display: none; }
+details.mid > summary::before { content: "▸"; color: var(--muted); transition: transform .15s; }
+details.mid[open] > summary::before { transform: rotate(90deg); }
 table.sheet tr.addrow td { background: var(--sheet); height: auto; padding: 6px; }
 .btn.add { width: 100%; border-style: dashed; color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
 
@@ -884,13 +891,14 @@ function sheetIn(w, locked) {
   const funds = [...new Set(Object.values(state.weeks).flatMap((x) => (x.cashIn || []).map((r) => r.otherNote).filter(Boolean)).concat(["Building Fund", "Missions", "Love Gift", "Thanksgiving", "Pledge"]))];
   const nn = w.noName, mw = w.midweek;
   return `
-  <div class="panel mid">
-    <div class="row"><b>Wednesday</b><span class="spacer"></span><input type="date" id="mwDate" class="btn small" data-mw="date" value="${esc(mw.date || "")}" ${dis} aria-label="Wednesday date"></div>
+  <details class="panel mid" id="midBox" ${(ui.midOpenFor === w.id ? ui.midOpen : t.midTotal > 0) ? "open" : ""}>
+    <summary><b>Wednesday</b><span class="spacer"></span><span class="num muted" id="mwSum">${t.midTotal ? money(t.midTotal) : "None"}</span></summary>
+    <div class="row"><label class="small muted" for="mwDate">Date</label><input type="date" id="mwDate" class="btn small" data-mw="date" value="${esc(mw.date || "")}" ${dis}></div>
     <div class="scroll"><table class="sheet">
       <thead><tr>${MID_COLS.map(([, l]) => `<th>${l}</th>`).join("")}<th>Total</th></tr></thead>
       <tbody><tr>${MID_COLS.map(([k]) => amtCell(`data-mw="${k}"`, "mw_" + k, mw[k])).join("")}<td class="calc w-amt" id="mwTotal">${money(t.midTotal, false)}</td></tr></tbody>
     </table></div>
-  </div>
+  </details>
   <b>Sunday</b>
   <datalist id="otherFunds">${funds.map((f) => `<option value="${esc(f)}">`).join("")}</datalist>
   <div class="scroll"><table class="sheet" id="sheetIn">
@@ -1242,11 +1250,19 @@ document.addEventListener("focusout", (e) => {
         IN_COLS.forEach(([k]) => { if (r[k]) w.noName[k] = (w.noName[k] || 0) + r[k]; });
         w.cashIn = w.cashIn.filter((x) => x !== r); Store.saveWeek(w); toast("Moved to the No Name line."); return render();
       }
-      const ex = exactGiver(r.name); if (ex) { r.giverId = ex.id; r.name = ex.name; Store.saveWeek(w); }
+      const typed = r.name.trim();
+      if (typed && /[a-z]/i.test(typed)) {
+        const ex = exactGiver(typed);
+        const g = ex || addGiver(typed);
+        r.giverId = g.id; r.name = g.name; Store.saveWeek(w);
+        if (!ex) toast(`${g.name} added to Givers`);
+      }
       requestRender();
-    }, 120);
+    }, 300);
   }
 });
+// remember Wednesday open/closed at the tap itself, so a refresh in between can't undo it
+document.addEventListener("click", (e) => { const sm = e.target.closest && e.target.closest("#midBox > summary"); if (sm) { ui.midOpenFor = ui.weekId; ui.midOpen = !sm.parentElement.open; } }, true);
 document.addEventListener("keydown", (e) => {
   if (acState && document.activeElement === acState.input) {
     const n = acState.items.length;
@@ -1270,6 +1286,7 @@ function refreshInTotals(w, r) {
     const note = document.getElementById("on_" + r.id); if (note) note.placeholder = r.other ? "Specify…" : ""; }
   const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = money(v, false); };
   IN_COLS.forEach(([k]) => set("tot_" + k, t.sun[k])); set("tot_sun", t.sunTotal); set("nnTotal", t.noNameTotal); set("mwTotal", t.midTotal);
+  const ms = document.getElementById("mwSum"); if (ms) ms.textContent = t.midTotal ? money(t.midTotal) : "None";
   const all = document.getElementById("tot_all"); if (all) all.textContent = money(t.receipts);
   const nnote = document.getElementById("nn_note"); if (nnote) nnote.placeholder = w.noName.other ? "Specify…" : "";
 }
