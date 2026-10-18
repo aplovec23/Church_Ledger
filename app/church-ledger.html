@@ -487,21 +487,26 @@ const Store = {
     const ready = new Promise((r) => (done = r));
     const marker = () => { let hit = false; return () => { if (!hit) { hit = true; if (--left === 0) done(); } }; };
     const m1 = marker(), m2 = marker(), m3 = marker();
-    db.doc("settings/main").onSnapshot((snap) => {
+    // Firebase: also hear cache-vs-server changes, and count a listener as loaded only once the server answered
+    const listen = (ref, next, err, mark) => Fb.on
+      ? ref.onSnapshot({ includeMetadataChanges: true }, (snap) => { next(snap); if (!snap.metadata.fromCache) mark(); }, err)
+      : ref.onSnapshot((snap) => { next(snap); mark(); }, err);
+    listen(db.doc("settings/main"), (snap) => {
       const d = snap.exists ? snap.data() : null;
       if (d) state.settings = { ...clone(DEFAULT_SETTINGS), ...d };
-      m1(); requestRender();
-    }, () => m1());
-    db.collection("givers").limit(1000).onSnapshot((qs) => {
+      requestRender();
+    }, () => m1(), m1);
+    listen(db.collection("givers").limit(1000), (qs) => {
       const g = {}; qs.docs.forEach((d) => { g[d.id] = { ...d.data(), id: d.id }; });
-      state.givers = g; m2(); requestRender();
-    }, () => { m2(); toast("Could not load the givers list."); });
-    db.collection("weeks").limit(1000).onSnapshot((qs) => {
+      state.givers = g; requestRender();
+    }, () => { m2(); toast("Could not load the givers list."); }, m2);
+    listen(db.collection("weeks").limit(1000), (qs) => {
       const w = {}; qs.docs.forEach((d) => { w[d.id] = fixWeek({ ...d.data(), id: d.id }); });
-      // keep in-flight local edits that have not been written yet
+      // keep in-flight local edits that have not been written yet, and unsaved blank reports being viewed
       for (const id in this.timers) if (id !== "_s" && state.weeks[id]) w[id] = state.weeks[id];
-      state.weeks = w; m3(); requestRender();
-    }, () => { m3(); toast("Could not load weekly reports."); });
+      for (const id in state.weeks) if (state.weeks[id]._draft && !w[id]) w[id] = state.weeks[id];
+      state.weeks = w; requestRender();
+    }, () => { m3(); toast("Could not load weekly reports."); }, m3);
     return Promise.race([ready, new Promise((r) => setTimeout(r, 8000))]);
   },
   write(path, data) {
@@ -516,6 +521,7 @@ const Store = {
   saveGiver(g) { state.givers[g.id] = g; this.write("givers/" + g.id, g); },
   deleteGiver(id) { delete state.givers[id]; this.remove("givers/" + id); },
   saveWeek(w, delay = 0) {
+    delete w._draft;
     state.weeks[w.id] = w;
     if (this.mode !== "db") { clearTimeout(this.timers[w.id]); this.timers[w.id] = setTimeout(() => { delete this.timers[w.id]; this.saveLocal(); }, delay); return; }
     clearTimeout(this.timers[w.id]);
@@ -526,6 +532,7 @@ const Store = {
 
 // Re-render, but never while someone is typing in the sheet.
 function requestRender() {
+  if (!ui.booted) return;
   const a = document.activeElement;
   if (a && $("#main").contains(a) && /INPUT|SELECT|TEXTAREA/.test(a.tagName)) { ui.pendingRender = true; return; }
   render();
@@ -688,9 +695,15 @@ function render() {
 }
 function go(view, extra = {}) { Object.assign(ui, { view }, extra); render(); window.scrollTo(0, 0); }
 
+/** The report for a Sunday. A missing one is created in memory only; it is saved on the first edit,
+ *  so opening the app can never overwrite a report that is still loading. */
+function weekFor(id) {
+  if (!state.weeks[id]) state.weeks[id] = Object.assign(newWeek(id), { _draft: true });
+  return state.weeks[id];
+}
 function ensureCurrentWeek() {
   const id = sundayOf(todayISO());
-  if (!state.weeks[id]) Store.saveWeek(newWeek(id));
+  weekFor(id);
   return id;
 }
 
@@ -1129,7 +1142,7 @@ document.addEventListener("input", (e) => {
 document.addEventListener("change", (e) => {
   const el = e.target, d = el.dataset;
   if ("sel" in d) { el.checked ? ui.selected.add(d.sel) : ui.selected.delete(d.sel); return renderMergeBar(); }
-  if (el.id === "otherSunday" && el.value) { const id = sundayOf(el.value); if (!state.weeks[id]) Store.saveWeek(newWeek(id)); return go("report", { weekId: id, tab: "in" }); }
+  if (el.id === "otherSunday" && el.value) { const id = sundayOf(el.value); weekFor(id); return go("report", { weekId: id, tab: "in" }); }
   if (el.id === "restoreFile" && el.files[0]) return restore(el.files[0]);
   if ("setCheck" in d) { state.settings[d.setCheck] = el.checked; return Store.saveSettings(); }
   if (el.id === "importFile" && el.files[0]) return readImportFile(el.files[0]);
@@ -1797,6 +1810,7 @@ function loadSample() {
   getMcp().then((m) => { ui.hasDrive = !!m; if (m) requestRender(); });
   const hash = (location.hash || "").slice(1);
   if (["home", "report", "givers", "settings"].includes(hash)) ui.view = hash;
+  ui.booted = true;
   render();
 })();
 </script>
