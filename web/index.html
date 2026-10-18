@@ -376,11 +376,14 @@ const Store = {
       await this.subscribe();
     } else {
       this.loadLocal();
+      if (this.seeded) this.saveLocal();
     }
   },
   loadLocal() {
     try {
-      const raw = localStorage.getItem(LS_KEY);
+      let raw = null; try { raw = localStorage.getItem(LS_KEY); } catch {}
+      const seed = document.getElementById("seed-data");
+      if (!raw && seed) { raw = seed.textContent; this.seeded = true; }
       if (raw) { const d = JSON.parse(raw); state.settings = { ...clone(DEFAULT_SETTINGS), ...(d.settings || {}) }; state.givers = d.givers || {}; state.weeks = d.weeks || {}; Object.values(state.weeks).forEach(fixWeek); }
     } catch {}
   },
@@ -886,6 +889,7 @@ function viewSettings() {
     <div class="field"><label class="small" for="setDrive">Drive folder link</label><input id="setDrive" data-set="driveFolder" value="${esc(s.driveFolder || "")}" placeholder="https://drive.google.com/drive/folders/…"></div>
     <label class="row small" for="setAuto"><input type="checkbox" id="setAuto" data-set-check="driveAuto" ${s.driveAuto ? "checked" : ""}> Upload automatically when a report is submitted</label>
     <div class="row"><button class="btn" data-action="drive-all">Upload all statements now</button><span class="small muted" id="driveStatus">${esc(ui.driveStatus || "")}</span></div>
+    <div class="row"><button class="btn" data-action="drive-app">Save app copy + data to Drive</button></div>
     <div class="small muted">${s.driveAllAt ? `Last full upload: ${esc(new Date(s.driveAllAt).toLocaleString())}. ` : ""}${Object.values(state.weeks).filter((w) => w.driveFileId).length} weekly statement(s) in Drive.</div>`
     : `<div class="small muted">Open this app inside Claude, with Google Drive connected in claude.ai Settings → Connectors, to save statements straight to your Drive. Here you can still use Download Excel.</div>`}
   </section>
@@ -897,6 +901,7 @@ function viewSettings() {
   <section class="panel"><h3>Backup</h3>
     <div class="small muted">${Store.mode === "db" ? "Data is saved online and shared with everyone who can open this page." : "Data is saved in this browser only. Download a backup regularly, and restore it on another phone or computer."}</div>
     <div class="row"><button class="btn" data-action="backup">Download backup (.json)</button>
+      ${Store.mode === "db" ? `<button class="btn" data-action="app-copy">Download app copy with data (.html)</button>` : ""}
       <label class="btn" for="restoreFile">Restore from backup</label><input type="file" id="restoreFile" accept=".json,application/json" hidden>
       <span class="spacer"></span><button class="btn danger" data-action="wipe">Erase all data</button></div>
   </section>`;
@@ -979,6 +984,8 @@ function action(a) {
     case "export-all": return exportAllXlsx();
     case "drive-week": return saveWeekToDrive(w);
     case "drive-all": return syncAllToDrive();
+    case "drive-app": return saveAppCopyToDrive();
+    case "app-copy": return downloadAppCopy();
     case "sample": return loadSample();
     case "backup": return saveFile(`church-ledger-backup-${todayISO()}.json`, new Blob([JSON.stringify(state, null, 2)], { type: "application/json" }));
     case "wipe": return confirmDialog("Erase all data?", "Every giver and weekly report will be deleted. Download a backup first if you may need it.", "Erase everything", wipeAll, true);
@@ -1442,6 +1449,30 @@ const syncAllToDrive = () => driveRun("Uploading to Google Drive", async (mcp) =
   for (const w of todo) { setDriveStatus(`Uploading ${++i} of ${todo.length + 1}…`); await uploadWeekNow(mcp, w); }
   setDriveStatus(`Uploading ${todo.length + 1} of ${todo.length + 1}…`); await uploadAllNow(mcp);
   return todo.length ? `Uploaded ${todo.length} weekly statement${todo.length === 1 ? "" : "s"} and the full workbook to Google Drive.` : "Weekly statements were already up to date. Updated the full workbook in Google Drive.";
+});
+
+// ---------- standalone copy of the app with all data built in ----------
+const dataSnapshot = () => ({ settings: state.settings, givers: state.givers, weeks: state.weeks, exportedAt: new Date().toISOString() });
+async function buildAppCopy() {
+  const res = await fetch("standalone.html", { cache: "no-store" });
+  if (!res.ok) throw { code: "copy_unavailable" };
+  const html = await res.text();
+  const json = JSON.stringify(dataSnapshot()).replace(/</g, "\\u003c");
+  return html.replace("</head>", `<script type="application/json" id="seed-data">${json}<\/script>\n</head>`);
+}
+const appCopyName = () => `${state.settings.churchName || "Church"} Ledger app with data ${todayISO()}.html`;
+async function downloadAppCopy() {
+  try { saveFile(appCopyName(), new Blob([await buildAppCopy()], { type: "text/html" })); }
+  catch { toast("The app copy is only available from the hosted app."); }
+}
+const saveAppCopyToDrive = () => driveRun("Saving app copy to Google Drive", async (mcp) => {
+  let html; try { html = await buildAppCopy(); } catch { throw { code: "tool_error", message: "Could not prepare the app copy." }; }
+  const folder = driveFolderId(); const S = state.settings;
+  const a = await driveCreate(mcp, { title: appCopyName(), textContent: html, contentMimeType: "text/html", disableConversionToGoogleType: true, parentId: folder });
+  const bk = await driveCreate(mcp, { title: `Church Ledger backup ${todayISO()}.json`, textContent: JSON.stringify(dataSnapshot(), null, 1), contentMimeType: "application/json", disableConversionToGoogleType: true, parentId: folder });
+  for (const old of [S.driveAppFileId, S.driveBackupFileId]) if (old && old !== a.id && old !== bk.id) { try { await mcp.callTool(DRIVE, "trash_file", { fileId: old }, { cache: false }); } catch {} }
+  S.driveAppFileId = a.id; S.driveBackupFileId = bk.id; S.driveAppAt = Date.now(); Store.saveSettings();
+  return "Saved the app copy and a data backup to Google Drive.";
 });
 
 // ---------- import the church's existing statements workbook ----------

@@ -43,3 +43,7 @@ In Google Sheets: **File → Download → CSV** (or .xlsx). In the app: **Givers
 ## Google Drive upload
 
 When the app is opened inside Claude and Google Drive is connected (claude.ai Settings → Connectors), **Settings → Google Drive** saves statements as Excel files to a Drive folder: the full-year workbook in the folder you choose, and one file per week in a "Weekly Statements" folder inside it. Each report has a **Save to Drive** button, and submitted reports upload automatically (can be turned off). Re-uploading replaces the earlier file (the old copy goes to Drive's trash).
+
+## Portable copy with data
+
+**Settings → Google Drive → Save app copy + data to Drive** (or **Download app copy with data**) produces one `.html` file containing the whole app and every record. Opening it in a browser that has no ledger data yet loads that data automatically; after that it saves in that browser. A `.json` backup is saved alongside it and can be restored from **Settings → Restore from backup**.
