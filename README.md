@@ -39,3 +39,7 @@ Host the `web/` folder on any static host (GitHub Pages, Netlify, etc.). On a ph
 ## Importing your existing givers sheet
 
 In Google Sheets: **File → Download → CSV** (or .xlsx). In the app: **Givers → Import → Upload CSV / Excel**. The column whose title contains "Name" is used; otherwise the first column.
+
+## Google Drive upload
+
+When the app is opened inside Claude and Google Drive is connected (claude.ai Settings → Connectors), **Settings → Google Drive** saves statements as Excel files to a Drive folder: the full-year workbook in the folder you choose, and one file per week in a "Weekly Statements" folder inside it. Each report has a **Save to Drive** button, and submitted reports upload automatically (can be turned off). Re-uploading replaces the earlier file (the old copy goes to Drive's trash).
