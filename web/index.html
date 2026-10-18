@@ -62,13 +62,13 @@
 }
 * { box-sizing: border-box; }
 html, body { background: var(--paper); color: var(--ink); }
-body { font-family: var(--f-body); font-size: 15px; line-height: 1.45; margin: 0; }
+body { font-family: var(--f-body); font-size: 17px; line-height: 1.45; margin: 0; }
 body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--sheet); }
 button, input, select, textarea { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .num { font-family: var(--f-num); font-variant-numeric: tabular-nums; }
 h1, h2, h3 { font-family: var(--f-display); text-wrap: balance; margin: 0; line-height: 1.15; }
-h1 { font-size: 1.5rem; }
+h1 { font-size: 1.7rem; }
 h2 { font-size: 1.2rem; }
 h3 { font-size: 1rem; }
 .wrap { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); max-width: 1180px; margin: 0 auto; }
@@ -84,33 +84,34 @@ h3 { font-size: 1rem; }
 .sync { font-size: .72rem; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
 .nav { display: flex; gap: 4px; overflow-x: auto; padding-bottom: 8px; scrollbar-width: none; }
 .nav::-webkit-scrollbar { display: none; }
-.nav button { border: 0; background: transparent; padding: 7px 12px; border-radius: 8px; color: var(--muted); font-weight: 500; cursor: pointer; white-space: nowrap; }
+.nav { justify-content: space-between; }
+.nav button { border: 0; background: transparent; font-size: 1rem; padding: 9px 10px; flex: 1; border-radius: 8px; color: var(--muted); font-weight: 500; cursor: pointer; white-space: nowrap; }
 .nav button[aria-current="page"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 
 main { padding-block: 18px 80px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
 main > *, .sheet-box > *, .statement > * { min-width: 0; }
 
 /* Generic */
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--line); background: var(--sheet); border-radius: 8px; padding: 8px 14px; cursor: pointer; font-weight: 500; min-height: 38px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--line); background: var(--sheet); border-radius: 10px; padding: 10px 16px; cursor: pointer; font-weight: 600; min-height: 46px; font-size: 1rem; }
 .btn:hover { border-color: var(--muted); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .btn.danger { color: var(--out); border-color: var(--out); }
-.btn.small { padding: 4px 10px; min-height: 30px; font-size: .85rem; }
+.btn.small { padding: 6px 12px; min-height: 38px; font-size: .95rem; }
 .btn.ghost { border-color: transparent; background: transparent; }
 .btn:disabled { opacity: .5; cursor: not-allowed; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .spacer { flex: 1; }
 .panel { background: var(--sheet); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: grid; gap: 12px; min-width: 0; }
 .muted { color: var(--muted); }
-.small { font-size: .85rem; }
-.label { font-size: .72rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
-.pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px; font-size: .75rem; font-weight: 600; white-space: nowrap; }
+.small { font-size: .92rem; }
+.label { font-size: .8rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.pill { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border-radius: 999px; font-size: .85rem; font-weight: 600; white-space: nowrap; }
 .pill.open { background: var(--in-soft); color: var(--in); }
 .pill.due { background: var(--warn-soft); color: var(--warn); }
 .pill.late { background: var(--out-soft); color: var(--out); }
 .pill.done { background: var(--head); color: var(--muted); }
 .field { display: grid; gap: 4px; }
-.field input, .field select, .field textarea { border: 1px solid var(--line); background: var(--sheet); border-radius: 8px; padding: 8px 10px; min-height: 38px; width: 100%; }
+.field input, .field select, .field textarea { border: 1px solid var(--line); background: var(--sheet); border-radius: 10px; padding: 10px 12px; min-height: 48px; width: 100%; font-size: 1.05rem; }
 .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px; align-items: start; }
 
 /* Home */
@@ -120,35 +121,44 @@ main > *, .sheet-box > *, .statement > * { min-width: 0; }
 .deadline b { font-weight: 600; }
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
 .kpi { border: 1px solid var(--grid); border-radius: 10px; padding: 10px 12px; display: grid; gap: 2px; }
-.kpi .v { font-family: var(--f-num); font-variant-numeric: tabular-nums; font-size: 1.15rem; font-weight: 600; }
+.kpi .v { font-family: var(--f-num); font-variant-numeric: tabular-nums; font-size: 1.3rem; font-weight: 600; }
 .kpi.in .v { color: var(--in); }
 .kpi.out .v { color: var(--out); }
 .weeks { display: grid; gap: 0; }
-.week-item { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; padding: 10px 4px; border-top: 1px solid var(--grid); cursor: pointer; background: none; border-left: 0; border-right: 0; border-bottom: 0; text-align: left; width: 100%; }
+.week-item { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; padding: 14px 6px; font-size: 1rem; border-top: 1px solid var(--grid); cursor: pointer; background: none; border-left: 0; border-right: 0; border-bottom: 0; text-align: left; width: 100%; }
 .week-item:first-child { border-top: 0; }
 .week-item:hover { background: var(--head); }
 .week-item .meta { font-size: .8rem; color: var(--muted); }
-.week-item .amt { font-family: var(--f-num); font-variant-numeric: tabular-nums; text-align: right; font-size: .9rem; }
+.week-item .amt { font-family: var(--f-num); font-variant-numeric: tabular-nums; text-align: right; font-size: .95rem; }
+.wk-date { font-weight: 600; font-size: 1.05rem; margin-bottom: 4px; }
+.big-actions .btn { flex: 1 1 140px; }
+.pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
+.btn.pick { flex-direction: column; gap: 2px; min-height: 64px; font-size: 1.1rem; }
+.grand { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 10px; background: var(--in-soft); color: var(--in); font-size: 1.1rem; }
+.grand b { font-size: 1.25rem; }
+.panel.mid { padding: 12px; }
+table.sheet tr.addrow td { background: var(--sheet); height: auto; padding: 6px; }
+.btn.add { width: 100%; border-style: dashed; color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
 
 /* Report */
 .report-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .report-head .title { display: grid; gap: 2px; min-width: 0; flex: 1 1 260px; }
 .tabs { display: flex; border-bottom: 1px solid var(--line); gap: 2px; overflow-x: auto; }
-.tabs button { border: 1px solid transparent; border-bottom: 0; background: transparent; padding: 9px 14px; border-radius: 8px 8px 0 0; cursor: pointer; color: var(--muted); font-weight: 500; white-space: nowrap; margin-bottom: -1px; }
+.tabs button { border: 1px solid transparent; border-bottom: 0; background: transparent; font-size: 1.05rem; padding: 12px 16px; border-radius: 8px 8px 0 0; cursor: pointer; color: var(--muted); font-weight: 500; white-space: nowrap; margin-bottom: -1px; }
 .tabs button[aria-selected="true"] { background: var(--sheet); border-color: var(--line); color: var(--ink); font-weight: 600; }
 .tabs .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
 .tabs .dot.in { background: var(--in); } .tabs .dot.out { background: var(--out); } .tabs .dot.sum { background: var(--accent); }
 .sheet-box { background: var(--sheet); border: 1px solid var(--line); border-top: 0; border-radius: 0 0 12px 12px; padding: 12px; display: grid; gap: 12px; min-width: 0; }
 .scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--line); border-radius: 6px; }
-table.sheet { border-collapse: separate; border-spacing: 0; width: max-content; min-width: 100%; font-size: .9rem; }
-table.sheet th, table.sheet td { border-right: 1px solid var(--grid); border-bottom: 1px solid var(--grid); padding: 0; height: 36px; background: var(--sheet); }
-table.sheet thead th { background: var(--head); font-weight: 600; font-size: .78rem; text-align: left; padding: 6px 8px; color: var(--muted); white-space: nowrap; }
+table.sheet { border-collapse: separate; border-spacing: 0; width: max-content; min-width: 100%; font-size: 1.05rem; }
+table.sheet th, table.sheet td { border-right: 1px solid var(--grid); border-bottom: 1px solid var(--grid); padding: 0; height: 48px; background: var(--sheet); }
+table.sheet thead th { background: var(--head); font-weight: 600; font-size: .95rem; text-align: left; padding: 6px 8px; color: var(--muted); white-space: nowrap; }
 table.sheet thead tr.letters th { font-family: var(--f-num); font-weight: 500; text-align: center; height: 22px; padding: 2px; font-size: .7rem; }
 table.sheet thead tr.cols th { color: var(--ink); letter-spacing: .02em; }
-table.sheet .rn { width: 38px; min-width: 38px; text-align: center; background: var(--head); color: var(--muted); font-family: var(--f-num); font-size: .72rem; position: sticky; left: 0; z-index: 2; }
+table.sheet .rn { width: 38px; min-width: 38px; text-align: center; background: var(--head); color: var(--muted); font-family: var(--f-num); font-size: .9rem; position: sticky; left: 0; z-index: 2; }
 table.sheet .sticky2 { position: sticky; left: 38px; z-index: 2; box-shadow: 1px 0 0 var(--line); }
 table.sheet thead .rn, table.sheet thead .sticky2 { z-index: 3; }
-table.sheet td input, table.sheet td select { border: 0; background: transparent; width: 100%; height: 35px; padding: 0 8px; border-radius: 0; }
+table.sheet td input, table.sheet td select { border: 0; background: transparent; width: 100%; height: 47px; padding: 0 10px; border-radius: 0; font-size: 1.05rem; }
 table.sheet td input:focus, table.sheet td select:focus { outline: 2px solid var(--focus); outline-offset: -2px; background: var(--sheet); }
 table.sheet td input.amt { text-align: right; font-family: var(--f-num); font-variant-numeric: tabular-nums; }
 table.sheet td.calc { text-align: right; padding: 0 8px; font-family: var(--f-num); font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
@@ -158,10 +168,10 @@ table.sheet tfoot td.calc { color: var(--ink); }
 table.sheet tr.special td { background: var(--accent-soft); }
 table.sheet tr.special .rn { background: var(--accent-soft); }
 table.sheet td.act { width: 40px; text-align: center; }
-table.sheet .w-name { min-width: 210px; }
+table.sheet .w-name { min-width: 190px; }
 table.sheet .w-amt { min-width: 112px; }
 table.sheet .w-note { min-width: 150px; }
-table.sheet .w-desc { min-width: 230px; }
+table.sheet .w-desc { min-width: 200px; }
 table.sheet .w-date { min-width: 140px; }
 table.sheet .w-acct { min-width: 210px; }
 table.sheet .w-short { min-width: 96px; }
@@ -169,14 +179,14 @@ table.sheet .w-short { min-width: 96px; }
 .namecell input { flex: 1; min-width: 0; }
 .flag { flex: none; margin-right: 6px; border: 0; background: var(--warn-soft); color: var(--warn); border-radius: 6px; font-size: .7rem; font-weight: 600; padding: 2px 6px; cursor: pointer; }
 .linked { flex: none; margin-right: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--in); }
-.iconbtn { border: 0; background: transparent; cursor: pointer; color: var(--muted); width: 34px; height: 34px; border-radius: 6px; display: inline-grid; place-items: center; }
+.iconbtn { border: 0; background: transparent; cursor: pointer; color: var(--muted); width: 42px; height: 42px; font-size: 1.1rem; border-radius: 6px; display: inline-grid; place-items: center; }
 .iconbtn:hover { background: var(--out-soft); color: var(--out); }
 .sheet-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .locked-note { background: var(--head); border-radius: 8px; padding: 8px 12px; font-size: .88rem; }
 
 /* Autocomplete */
 .ac { position: fixed; z-index: 50; background: var(--sheet); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); min-width: 240px; max-width: calc(100vw - 32px); overflow: hidden; }
-.ac button { display: grid; grid-template-columns: 1fr auto; gap: 8px; width: 100%; text-align: left; border: 0; background: transparent; padding: 9px 12px; cursor: pointer; border-bottom: 1px solid var(--grid); }
+.ac button { display: grid; grid-template-columns: 1fr auto; gap: 8px; width: 100%; text-align: left; border: 0; background: transparent; padding: 12px 14px; font-size: 1.05rem; cursor: pointer; border-bottom: 1px solid var(--grid); }
 .ac button:last-child { border-bottom: 0; }
 .ac button.hi, .ac button:hover { background: var(--accent-soft); }
 .ac .why { font-size: .75rem; color: var(--muted); }
@@ -187,7 +197,7 @@ table.sheet .w-short { min-width: 96px; }
 .st-head { text-align: center; display: grid; gap: 2px; padding-bottom: 10px; border-bottom: 2px solid var(--ink); }
 .st-head .church { font-family: var(--f-display); font-size: 1.25rem; font-weight: 700; }
 .st-head .doc { font-weight: 600; letter-spacing: .08em; text-transform: uppercase; font-size: .8rem; }
-table.st { width: 100%; border-collapse: collapse; font-size: .92rem; }
+table.st { width: 100%; border-collapse: collapse; font-size: 1rem; }
 table.st td { padding: 6px 8px; border-bottom: 1px solid var(--grid); vertical-align: top; }
 table.st td.a { text-align: right; font-family: var(--f-num); font-variant-numeric: tabular-nums; white-space: nowrap; width: 9.5em; }
 table.st tr.sec td { font-weight: 700; background: var(--head); text-transform: uppercase; letter-spacing: .05em; font-size: .78rem; }
@@ -205,7 +215,7 @@ table.st tr.neg td.a { color: var(--out); }
 .denoms { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
 .denom { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 6px; border: 1px solid var(--grid); border-radius: 8px; padding: 6px 8px; }
 .denom label { font-family: var(--f-num); font-size: .85rem; min-width: 52px; }
-.denom input { border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; width: 100%; text-align: right; font-family: var(--f-num); background: var(--sheet); }
+.denom input { border: 1px solid var(--line); border-radius: 6px; padding: 8px; font-size: 1.05rem; width: 100%; text-align: right; font-family: var(--f-num); background: var(--sheet); }
 .denom .sub { grid-column: 1 / -1; text-align: right; font-size: .75rem; color: var(--muted); font-family: var(--f-num); }
 
 /* Givers */
@@ -238,6 +248,10 @@ textarea { resize: vertical; }
   .panel { padding: 12px; }
   .sheet-box { padding: 8px; }
   .tabs .long { display: none; }
+  table.sheet .w-name, table.sheet .w-desc { min-width: 0; width: 140px; }
+  table.sheet .w-name input, table.sheet .w-desc input { width: 132px; }
+  table.sheet .w-amt { min-width: 0; width: 100px; }
+  table.sheet .w-amt input { width: 100px; }
   .tabs button { padding: 9px 11px; }
 }
 </style>
@@ -251,14 +265,13 @@ textarea { resize: vertical; }
         </div>
         <div class="brand-text">
           <div class="brand-name" id="brandName">Church Weekly Ledger</div>
-          <div class="brand-sub">Tithes · Offerings · Seed</div>
         </div>
       </div>
       <span class="sync" id="syncBadge">Loading…</span>
     </div>
     <nav class="nav" id="nav" aria-label="Main">
       <button data-view="home">Home</button>
-      <button data-view="report">Weekly Report</button>
+      <button data-view="report">Report</button>
       <button data-view="givers">Givers</button>
       <button data-view="settings">Settings</button>
     </nav>
@@ -725,42 +738,98 @@ function ensureCurrentWeek() {
 function viewHome() {
   const cur = ensureCurrentWeek();
   const w = state.weeks[cur], t = weekTotals(w), st = weekStatus(w);
-  const prevOpen = sortedWeekIds().filter((id) => id < cur && state.weeks[id].status !== "submitted");
+  const prevOpen = sortedWeekIds().filter((id) => id < cur && state.weeks[id].status !== "submitted" && !state.weeks[id]._draft);
   const needsName = !state.settings.churchName;
   const noGivers = !Object.keys(state.givers).length;
-  const list = sortedWeekIds().reverse().map((id) => {
+  const allIds = sortedWeekIds().reverse().filter((id) => id === cur || !state.weeks[id]._draft);
+  const list = (ui.showAll ? allIds : allIds.slice(0, 6)).map((id) => {
     const x = state.weeks[id], xt = weekTotals(x), xs = weekStatus(x);
     return `<button class="week-item" data-open-week="${id}">
-      <div><div><b>Sunday, ${esc(fmtDate(id))}</b> <span class="pill ${xs.key}">${xs.text}</span>${x.driveFileId ? ` <span class="pill done" title="Saved in Google Drive">Drive</span>` : ""}</div>
-      <div class="meta">Week ${isoWeekNo(id)} · ${periodLabel(id)} · deadline ${fmtDate(addDays(id, 1), { weekday: "short", month: "short", day: "numeric" })}</div></div>
-      <div class="amt"><div style="color:var(--in)">+${money(xt.receipts)}</div><div style="color:var(--out)">−${money(xt.disb)}</div></div>
+      <div><div class="wk-date">${esc(fmtDate(id, { weekday: "short", month: "short", day: "numeric", year: "numeric" }))}</div>
+        <div class="row" style="gap:6px"><span class="pill ${xs.key}">${xs.text}</span>${x.driveFileId ? `<span class="pill done">In Drive</span>` : ""}</div></div>
+      <div class="amt"><div style="color:var(--in)">In ${money(xt.receipts)}</div><div style="color:var(--out)">Out ${money(xt.disb)}</div></div>
     </button>`;
   }).join("");
   return `
-  ${needsName || noGivers ? `<div class="panel"><div class="row"><div style="flex:1 1 240px"><h3>Get started</h3>
-    <div class="small muted">${needsName ? "Add your church name and signatories in Settings. " : ""}${noGivers ? "Upload your “Statements of Accounts per Service” workbook to bring in past weeks and the givers list, or load sample data to try the app." : ""}</div></div>
-    ${needsName ? `<button class="btn" data-go="settings">Open Settings</button>` : ""}
-    ${noGivers ? `<label class="btn" for="stmtFile">Upload statements (.xlsx)</label><input type="file" id="stmtFile" accept=".xlsx,.xls" hidden><button class="btn" data-action="sample">Load sample data</button>` : ""}</div></div>` : ""}
+  ${needsName || noGivers ? `<div class="panel"><div class="row"><b style="flex:1 1 160px">Set up</b>
+    ${needsName ? `<button class="btn" data-go="settings">Church name</button>` : ""}
+    ${noGivers ? `<label class="btn" for="stmtFile">Import old records</label><input type="file" id="stmtFile" accept=".xlsx,.xls" hidden>` : ""}</div></div>` : ""}
   <section class="hero" aria-labelledby="curWeek">
-    <div class="row"><span class="label">This week's report</span><span class="pill ${st.key}">${st.text}</span></div>
-    <div><div class="hero-week" id="curWeek">Sunday, ${esc(fmtDate(cur, { month: "long", day: "numeric", year: "numeric" }))}</div>
-      <div class="muted">Week ${isoWeekNo(cur)} · covers ${periodLabel(cur)}</div></div>
-    <div class="deadline"><span>Report due: <b>${esc(fmtLong(addDays(cur, 1)))}</b></span><span>${t.givers} giver${t.givers === 1 ? "" : "s"} recorded</span></div>
+    <div class="row"><span class="label">This Sunday</span><span class="pill ${st.key}">${st.text}</span></div>
+    <div><div class="hero-week" id="curWeek">${esc(fmtDate(cur, { month: "long", day: "numeric", year: "numeric" }))}</div>
+      <div class="muted">Due ${esc(fmtDate(addDays(cur, 1), { weekday: "long", month: "short", day: "numeric" }))}</div></div>
     <div class="kpis">
-      <div class="kpi"><span class="label">Previous cash on hand</span><span class="v">${money(t.begin)}</span></div>
-      <div class="kpi in"><span class="label">Total cash in</span><span class="v">${money(t.receipts)}</span></div>
-      <div class="kpi out"><span class="label">Total cash out</span><span class="v">${money(t.disb)}</span></div>
+      <div class="kpi"><span class="label">Last week's cash</span><span class="v">${money(t.begin)}</span></div>
+      <div class="kpi in"><span class="label">Cash in</span><span class="v">${money(t.receipts)}</span></div>
+      <div class="kpi out"><span class="label">Cash out</span><span class="v">${money(t.disb)}</span></div>
       <div class="kpi"><span class="label">Cash on hand</span><span class="v">${money(t.end)}</span></div>
     </div>
-    <div class="row"><button class="btn primary" data-open-week="${cur}" data-tab="in">Record Cash In</button>
-      <button class="btn" data-open-week="${cur}" data-tab="out">Record Cash Out</button>
-      <button class="btn" data-open-week="${cur}" data-tab="sum">View Summary</button></div>
+    <div class="row big-actions"><button class="btn primary" data-open-week="${cur}" data-tab="in">Cash In</button>
+      <button class="btn" data-open-week="${cur}" data-tab="out">Cash Out</button>
+      <button class="btn" data-open-week="${cur}" data-tab="sum">Summary</button></div>
   </section>
-  ${prevOpen.length ? `<div class="panel" style="border-color:var(--warn)"><b style="color:var(--warn)">Not yet submitted</b>
-    ${prevOpen.map((id) => `<div class="row"><span>Sunday, ${fmtDate(id)} · due ${fmtDate(addDays(id, 1))}</span><span class="spacer"></span><button class="btn small" data-open-week="${id}" data-tab="sum">Finish report</button></div>`).join("")}</div>` : ""}
-  <section class="panel"><div class="row"><h2>All weekly reports</h2><button class="btn small" data-action="export-all">Download all (.xlsx)</button><span class="spacer"></span>
-    <label class="small muted" for="otherSunday">Open another Sunday</label><input class="btn small" type="date" id="otherSunday" style="min-height:30px"></div>
-    <div class="weeks">${list}</div></section>`;
+  ${prevOpen.length ? `<div class="panel" style="border-color:var(--warn)"><b style="color:var(--warn)">Not submitted yet</b>
+    ${prevOpen.map((id) => `<div class="row"><span>${fmtDate(id)}</span><span class="spacer"></span><button class="btn small" data-open-week="${id}" data-tab="sum">Finish</button></div>`).join("")}</div>` : ""}
+  <section class="panel"><div class="row"><h2 style="flex:1">Reports</h2></div>
+    <div class="row big-actions"><button class="btn primary" data-action="add-past">+ Add past Sunday</button><button class="btn" data-action="xlsx-range">Download Excel</button></div>
+    <div class="weeks">${list}</div>
+    ${allIds.length > 6 ? `<button class="btn ghost" data-action="toggle-all">${ui.showAll ? "Show less" : `Show all (${allIds.length})`}</button>` : ""}</section>`;
+}
+
+/** Pick a past Sunday: the last 10 Sundays as big buttons, plus any other date. */
+function addPastDialog() {
+  const cur = sundayOf(todayISO()); const items = [];
+  for (let i = 1; i <= 10; i++) items.push(addDays(cur, -7 * i));
+  modal(`<h2>Add past Sunday</h2>
+    <div class="pick-grid">${items.map((id) => { const has = state.weeks[id] && !state.weeks[id]._draft;
+      return `<button class="btn pick" data-pick-week="${id}"><b>${esc(fmtDate(id, { month: "short", day: "numeric" }))}</b><span class="small muted">${has ? "Open" : "Add"}</span></button>`; }).join("")}</div>
+    <div class="field"><label class="small" for="pastOther">Other date</label><input type="date" id="pastOther" max="${cur}"></div>
+    <div class="row"><span class="spacer"></span><button class="btn" data-close>Cancel</button></div>`, (m) => {
+    const open = (d) => { const id = sundayOf(d); weekFor(id); closeModal(); go("report", { weekId: id, tab: "in" }); };
+    m.querySelectorAll("[data-pick-week]").forEach((b) => b.addEventListener("click", () => open(b.dataset.pickWeek)));
+    $("#pastOther", m).addEventListener("change", (e) => { if (e.target.value) open(e.target.value); });
+  }, { focus: false });
+}
+
+/** Download Excel for a range of Sundays. */
+function rangeDialog(defaultId) {
+  const ids = sortedWeekIds().filter((id) => !state.weeks[id]._draft || id === defaultId);
+  if (!ids.length) return toast("No reports yet.");
+  const opts = (sel) => ids.slice().reverse().map((id) => `<option value="${id}" ${id === sel ? "selected" : ""}>${esc(fmtDate(id))}</option>`).join("");
+  const last = ids[ids.length - 1], first = ids[0];
+  const d = defaultId && ids.includes(defaultId) ? defaultId : last;
+  const yr = String(new Date().getFullYear());
+  const quick = { "This week": [d, d], "Last 4": [ids[Math.max(0, ids.length - 4)], last], "This year": [ids.find((x) => x.startsWith(yr)) || first, last], "All": [first, last] };
+  modal(`<h2>Download Excel</h2>
+    <div class="row">${Object.keys(quick).map((k) => `<button class="btn small" data-quick="${k}">${k}</button>`).join("")}</div>
+    <div class="grid2"><div class="field"><label class="small" for="rgFrom">From</label><select id="rgFrom">${opts(d)}</select></div>
+      <div class="field"><label class="small" for="rgTo">To</label><select id="rgTo">${opts(d)}</select></div></div>
+    <div class="small muted" id="rgInfo"></div>
+    <div class="row"><span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn primary" id="rgGo">Download</button></div>`, (m) => {
+    const from = $("#rgFrom", m), to = $("#rgTo", m);
+    const pick = () => { let a = from.value, b = to.value; if (a > b) [a, b] = [b, a]; return ids.filter((x) => x >= a && x <= b); };
+    const info = () => { const n = pick().length; $("#rgInfo", m).textContent = `${n} Sunday${n === 1 ? "" : "s"}`; };
+    from.onchange = info; to.onchange = info; info();
+    m.querySelectorAll("[data-quick]").forEach((b) => b.addEventListener("click", () => { const [a, z] = quick[b.dataset.quick]; from.value = a; to.value = z; info(); }));
+    $("#rgGo", m).addEventListener("click", () => { const sel = pick(); closeModal(); exportRange(sel); });
+  });
+}
+function exportRange(sel) {
+  if (!window.XLSX) return toast("Excel could not load. Check your internet.");
+  if (!sel.length) return;
+  if (sel.length === 1) return exportXlsx(state.weeks[sel[0]]);
+  const wb = XLSX.utils.book_new(); const used = new Set();
+  const head = ["Sunday", "Midweek", ...IN_COLS.map(([, l]) => l), "Total Cash In", "Total Cash Out", "Cash On Hand"];
+  const rows = [[state.settings.churchName || "Church"], [`Statements ${fmtDate(sel[0])} to ${fmtDate(sel[sel.length - 1])}`], [], head];
+  const tot = Array(head.length - 1).fill(0);
+  sel.forEach((id) => { const t = weekTotals(state.weeks[id]); const vals = [t.midTotal, ...IN_COLS.map(([k]) => t.sun[k]), t.receipts, t.disb, t.end];
+    vals.forEach((v, i) => { if (i < vals.length - 1) tot[i] += v; }); rows.push([fmtDate(id), ...vals.map(fromCents)]); });
+  rows.push(["Total", ...tot.slice(0, -1).map(fromCents), null]);
+  const ws0 = XLSX.utils.aoa_to_sheet(rows); for (const k in ws0) if (k[0] !== "!" && ws0[k].t === "n") ws0[k].z = NUMF;
+  ws0["!cols"] = head.map(() => ({ wch: 15 }));
+  XLSX.utils.book_append_sheet(wb, ws0, "Summary");
+  sel.slice().reverse().forEach((id) => XLSX.utils.book_append_sheet(wb, buildStatementSheet(state.weeks[id]), sheetTabName(id, used)));
+  saveFile(`${fileBase()}-Statements-${sel[0]}-to-${sel[sel.length - 1]}.xlsx`, xlsxBlob(wb));
 }
 
 function viewReport() {
@@ -772,24 +841,24 @@ function viewReport() {
   const body = tab === "in" ? sheetIn(w, locked) : tab === "out" ? sheetOut(w, locked) : sheetSummary(w, locked);
   return `
   <section class="report-head">
-    <div class="title"><span class="label">Weekly report · Week ${isoWeekNo(id)}</span>
-      <h1>Sunday, ${esc(fmtDate(id, { month: "long", day: "numeric", year: "numeric" }))}</h1>
-      <div class="small muted">${periodLabel(id)} · due ${esc(fmtLong(addDays(id, 1)))} · <span class="pill ${st.key}">${st.text}</span></div></div>
+    <div class="title"><span class="label">Sunday</span>
+      <h1>${esc(fmtDate(id, { month: "long", day: "numeric", year: "numeric" }))}</h1>
+      <div><span class="pill ${st.key}">${st.text}</span></div></div>
     <div class="row">
-      <button class="btn small" data-week-nav="${ids[i - 1] || ""}" ${i > 0 ? "" : "disabled"} aria-label="Previous week">‹ Prev</button>
-      <button class="btn small" data-week-nav="${ids[i + 1] || ""}" ${i < ids.length - 1 ? "" : "disabled"} aria-label="Next week">Next ›</button>
-      <button class="btn small primary" data-action="xlsx">Download Excel</button>
-      ${ui.hasDrive ? `<button class="btn small" data-action="drive-week">${w.driveFileId ? (w.driveHash === weekHash(w) ? "✓ In Drive" : "Update in Drive") : "Save to Drive"}</button>` : ""}
+      <button class="btn" data-week-nav="${ids[i - 1] || ""}" ${i > 0 ? "" : "disabled"} aria-label="Previous Sunday">‹</button>
+      <button class="btn" data-week-nav="${ids[i + 1] || ""}" ${i < ids.length - 1 ? "" : "disabled"} aria-label="Next Sunday">›</button>
+      <button class="btn primary" data-action="xlsx">Excel</button>
+      ${ui.hasDrive ? `<button class="btn small" data-action="drive-week">${w.driveFileId ? (w.driveHash === weekHash(w) ? "✓ In Drive" : "Update Drive") : "To Drive"}</button>` : ""}
     </div>
   </section>
   <div>
     <div class="tabs" role="tablist">
-      <button role="tab" aria-selected="${tab === "in"}" data-tab-btn="in"><span class="dot in"></span>Cash In<span class="long"> · Receipts</span></button>
-      <button role="tab" aria-selected="${tab === "out"}" data-tab-btn="out"><span class="dot out"></span>Cash Out<span class="long"> · Disbursements</span></button>
+      <button role="tab" aria-selected="${tab === "in"}" data-tab-btn="in"><span class="dot in"></span>Cash In</button>
+      <button role="tab" aria-selected="${tab === "out"}" data-tab-btn="out"><span class="dot out"></span>Cash Out</button>
       <button role="tab" aria-selected="${tab === "sum"}" data-tab-btn="sum"><span class="dot sum"></span>Summary</button>
     </div>
     <div class="sheet-box" role="tabpanel">
-      ${locked ? `<div class="locked-note row"><span>This report was submitted ${w.submittedAt ? "on " + esc(new Date(w.submittedAt).toLocaleString()) : ""} and is locked.</span><span class="spacer"></span><button class="btn small" data-action="reopen">Reopen to edit</button></div>` : ""}
+      ${locked ? `<div class="locked-note row"><span>🔒 Submitted</span><span class="spacer"></span><button class="btn small" data-action="reopen">Edit</button></div>` : ""}
       ${body}
     </div>
   </div>`;
@@ -798,49 +867,46 @@ const letters = (from, n) => Array.from({ length: n }, (_, i) => `<th>${String.f
 
 function sheetIn(w, locked) {
   const t = weekTotals(w); const dis = locked ? "disabled" : "";
-  const amtCell = (attr, id, val, extra = "") => `<td class="w-amt"><input class="amt" id="${id}" inputmode="decimal" ${attr} value="${amtInput(val)}" placeholder="0.00" ${dis} ${extra}></td>`;
+  const amtCell = (attr, id, val) => `<td class="w-amt"><input class="amt" id="${id}" inputmode="decimal" ${attr} value="${amtInput(val)}" placeholder="0" ${dis}></td>`;
   const rows = w.cashIn.map((r, i) => {
     const g = r.giverId && state.givers[r.giverId];
     const shown = g ? g.name : r.name || "";
-    const flag = !g && r.name ? `<button class="flag" data-fix-name="${r.id}" title="Not in givers list">New?</button>` : g ? `<span class="linked" title="In givers list"></span>` : "";
+    const flag = !g && r.name ? `<button class="flag" data-fix-name="${r.id}" title="Not in givers list">New?</button>` : "";
     return `<tr data-row="${r.id}">
       <td class="rn">${i + 1}</td>
-      <td class="sticky2 w-name"><div class="namecell"><input id="n_${r.id}" data-in-name="${r.id}" value="${esc(shown)}" placeholder="Type a name…" autocomplete="off" ${dis}>${flag}</div></td>
+      <td class="sticky2 w-name"><div class="namecell"><input id="n_${r.id}" data-in-name="${r.id}" value="${esc(shown)}" placeholder="Name" autocomplete="off" ${dis}>${flag}</div></td>
       ${IN_COLS.map(([k]) => amtCell(`data-in-amt="${r.id}" data-k="${k}"`, `${k}_${r.id}`, r[k])).join("")}
-      <td class="w-note"><input id="on_${r.id}" data-in-note="${r.id}" value="${esc(r.otherNote || "")}" placeholder="${r.other ? "Specify…" : ""}" list="otherFunds" ${dis}></td>
+      <td class="w-note"><input id="on_${r.id}" data-in-note="${r.id}" value="${esc(r.otherNote || "")}" placeholder="${r.other ? "What for?" : ""}" list="otherFunds" ${dis}></td>
       <td class="calc w-amt" data-rowtotal="${r.id}">${money(rowTotal(r), false)}</td>
       <td class="act">${locked ? "" : `<button class="iconbtn" data-del-in="${r.id}" aria-label="Delete row">✕</button>`}</td>
     </tr>`;
   }).join("");
-  const funds = [...new Set(Object.values(state.weeks).flatMap((x) => (x.cashIn || []).map((r) => r.otherNote).filter(Boolean)).concat(["Building Fund", "Missions", "Love Gift", "Thanksgiving", "Pledge", "Youth Ministry"]))];
+  const funds = [...new Set(Object.values(state.weeks).flatMap((x) => (x.cashIn || []).map((r) => r.otherNote).filter(Boolean)).concat(["Building Fund", "Missions", "Love Gift", "Thanksgiving", "Pledge"]))];
   const nn = w.noName, mw = w.midweek;
   return `
-  <div class="panel" style="padding:12px">
-    <div class="row"><b>Midweek Service</b><span class="small muted">Wednesday collection, recorded as totals</span><span class="spacer"></span>
-      <label class="small muted" for="mwDate">Date</label><input type="date" id="mwDate" class="btn small" data-mw="date" value="${esc(mw.date || "")}" ${dis} style="min-height:30px"></div>
+  <div class="panel mid">
+    <div class="row"><b>Wednesday</b><span class="spacer"></span><input type="date" id="mwDate" class="btn small" data-mw="date" value="${esc(mw.date || "")}" ${dis} aria-label="Wednesday date"></div>
     <div class="scroll"><table class="sheet">
-      <thead><tr class="cols">${MID_COLS.map(([, l]) => `<th>${l}</th>`).join("")}<th>Total</th></tr></thead>
+      <thead><tr>${MID_COLS.map(([, l]) => `<th>${l}</th>`).join("")}<th>Total</th></tr></thead>
       <tbody><tr>${MID_COLS.map(([k]) => amtCell(`data-mw="${k}"`, "mw_" + k, mw[k])).join("")}<td class="calc w-amt" id="mwTotal">${money(t.midTotal, false)}</td></tr></tbody>
     </table></div>
   </div>
-  <div class="sheet-actions"><div style="flex:1 1 240px"><b>Sunday Service</b> <span class="small muted">One row per giver. Type a name to pick from the givers list. Unnamed giving goes on the “No Name” line.</span></div>
-    ${locked ? "" : `<button class="btn small" data-action="add-in">+ Add row</button><button class="btn small" data-action="add-in-5">+ 5 rows</button>`}</div>
+  <b>Sunday</b>
   <datalist id="otherFunds">${funds.map((f) => `<option value="${esc(f)}">`).join("")}</datalist>
   <div class="scroll"><table class="sheet" id="sheetIn">
-    <thead><tr class="letters"><th class="rn"></th><th class="sticky2">A</th>${letters(1, 7)}</tr>
-    <tr class="cols"><th class="rn">#</th><th class="sticky2">Name</th>${IN_COLS.map(([, l]) => `<th>${l}</th>`).join("")}<th>Specify (Others)</th><th>Total</th><th></th></tr></thead>
-    <tbody>${rows || `<tr><td class="rn">1</td><td class="sticky2 txt muted">No entries yet</td><td colspan="8" class="txt muted">${locked ? "" : "Tap “+ Add row” to record the first giver."}</td></tr>`}
-      <tr class="special"><td class="rn">–</td><td class="sticky2 txt"><b>No Name</b> <span class="small muted">(unnamed / loose)</span></td>
+    <thead><tr><th class="rn">#</th><th class="sticky2">Name</th>${IN_COLS.map(([, l]) => `<th>${l}</th>`).join("")}<th>Others for</th><th>Total</th><th></th></tr></thead>
+    <tbody>${rows}
+      ${locked ? "" : `<tr class="addrow"><td class="rn"></td><td class="sticky2" colspan="1"><button class="btn add" data-action="add-in">+ Add name</button></td><td colspan="8"></td></tr>`}
+      <tr class="special"><td class="rn"></td><td class="sticky2 txt"><b>No Name</b></td>
         ${IN_COLS.map(([k]) => amtCell(`data-nn="${k}"`, "nn_" + k, nn[k])).join("")}
-        <td class="w-note"><input id="nn_note" data-nn-note value="${esc(nn.otherNote || "")}" placeholder="${nn.other ? "Specify…" : ""}" list="otherFunds" ${dis}></td>
+        <td class="w-note"><input id="nn_note" data-nn-note value="${esc(nn.otherNote || "")}" placeholder="${nn.other ? "What for?" : ""}" list="otherFunds" ${dis}></td>
         <td class="calc" id="nnTotal">${money(t.noNameTotal, false)}</td><td></td></tr>
     </tbody>
-    <tfoot><tr><td class="rn">Σ</td><td class="sticky2 txt">TOTAL · SUNDAY</td>
+    <tfoot><tr><td class="rn"></td><td class="sticky2 txt">Total</td>
       ${IN_COLS.map(([k]) => `<td class="calc" id="tot_${k}">${money(t.sun[k], false)}</td>`).join("")}<td></td>
       <td class="calc" id="tot_sun">${money(t.sunTotal, false)}</td><td></td></tr></tfoot>
   </table></div>
-  <div class="row small"><span class="muted">Amounts in ${esc(state.settings.currency || "")}. Green dot = linked to the givers list.</span><span class="spacer"></span>
-    <span>Total Cash In (midweek + Sunday): <b class="num" id="tot_all">${money(t.receipts)}</b></span></div>`;
+  <div class="grand">Total cash in <b class="num" id="tot_all">${money(t.receipts)}</b></div>`;
 }
 
 function sheetOut(w, locked) {
@@ -848,23 +914,21 @@ function sheetOut(w, locked) {
   const accts = state.settings.accounts || DEFAULT_ACCOUNTS;
   const rows = w.cashOut.map((r, i) => `<tr data-row="${r.id}">
     <td class="rn">${i + 1}</td>
-    <td class="sticky2 w-date"><input type="date" id="d_${r.id}" data-out="${r.id}" data-k="date" value="${esc(r.date || "")}" ${dis}></td>
-    <td class="w-short"><input id="v_${r.id}" data-out="${r.id}" data-k="voucher" value="${esc(r.voucher || "")}" placeholder="CV-001" ${dis}></td>
-    <td class="w-desc"><input id="ds_${r.id}" data-out="${r.id}" data-k="description" value="${esc(r.description || "")}" placeholder="Particulars / description" ${dis}></td>
+    <td class="sticky2 w-desc"><input id="ds_${r.id}" data-out="${r.id}" data-k="description" value="${esc(r.description || "")}" placeholder="What for?" ${dis}></td>
+    <td class="w-amt"><input class="amt" id="am_${r.id}" inputmode="decimal" data-out="${r.id}" data-k="amount" value="${amtInput(r.amount)}" placeholder="0" ${dis}></td>
+    <td class="w-date"><input type="date" id="d_${r.id}" data-out="${r.id}" data-k="date" value="${esc(r.date || "")}" ${dis}></td>
+    <td class="w-note"><input id="rb_${r.id}" data-out="${r.id}" data-k="receivedBy" value="${esc(r.receivedBy || "")}" placeholder="Name" ${dis}></td>
     <td class="w-acct"><select id="a_${r.id}" data-out="${r.id}" data-k="account" ${dis}>
-      <option value="">— Account —</option>${[...new Set([...accts, r.account].filter(Boolean))].map((a) => `<option ${a === r.account ? "selected" : ""}>${esc(a)}</option>`).join("")}</select></td>
-    <td class="w-note"><input id="rb_${r.id}" data-out="${r.id}" data-k="receivedBy" value="${esc(r.receivedBy || "")}" placeholder="Payee / receiver" ${dis}></td>
-    <td class="w-amt"><input class="amt" id="am_${r.id}" inputmode="decimal" data-out="${r.id}" data-k="amount" value="${amtInput(r.amount)}" placeholder="0.00" ${dis}></td>
+      <option value="">Choose…</option>${[...new Set([...accts, r.account].filter(Boolean))].map((a) => `<option ${a === r.account ? "selected" : ""}>${esc(a)}</option>`).join("")}</select></td>
+    <td class="w-short"><input id="v_${r.id}" data-out="${r.id}" data-k="voucher" value="${esc(r.voucher || "")}" ${dis}></td>
     <td class="act">${locked ? "" : `<button class="iconbtn" data-del-out="${r.id}" aria-label="Delete row">✕</button>`}</td>
   </tr>`).join("");
   return `
-  <div class="sheet-actions"><div class="small muted" style="flex:1 1 240px">Record every expense paid out of this week's funds, with the voucher or receipt number and who received the cash.</div>
-    ${locked ? "" : `<button class="btn small" data-action="add-out">+ Add expense</button>`}</div>
   <div class="scroll"><table class="sheet">
-    <thead><tr class="letters"><th class="rn"></th><th class="sticky2">A</th>${letters(1, 5)}</tr>
-    <tr class="cols"><th class="rn">#</th><th class="sticky2">Date</th><th>Voucher / OR No.</th><th>Particulars / Description</th><th>Account</th><th>Received By</th><th>Amount</th><th></th></tr></thead>
-    <tbody>${rows || `<tr><td class="rn">1</td><td class="sticky2 txt muted">No expenses yet</td><td colspan="6" class="txt muted">${locked ? "" : "Tap “+ Add expense” to record a disbursement."}</td></tr>`}</tbody>
-    <tfoot><tr><td class="rn">Σ</td><td class="sticky2 txt">TOTAL DISBURSEMENTS</td><td></td><td></td><td></td><td></td><td class="calc" id="tot_out">${money(t.disb, false)}</td><td></td></tr></tfoot>
+    <thead><tr><th class="rn">#</th><th class="sticky2">Description</th><th>Amount</th><th>Date</th><th>Received by</th><th>Type</th><th>Receipt no.</th><th></th></tr></thead>
+    <tbody>${rows}
+      ${locked ? "" : `<tr class="addrow"><td class="rn"></td><td class="sticky2"><button class="btn add" data-action="add-out">+ Add expense</button></td><td colspan="6"></td></tr>`}</tbody>
+    <tfoot><tr><td class="rn"></td><td class="sticky2 txt">Total</td><td class="calc" id="tot_out">${money(t.disb, false)}</td><td colspan="5"></td></tr></tfoot>
   </table></div>`;
 }
 
@@ -903,7 +967,7 @@ function sheetSummary(w, locked) {
   if (t.noNameTotal) giverRows.push({ name: "No Name", r: w.noName });
   const acct = Object.entries(t.byAccount).sort((a, b) => b[1] - a[1]);
   return `
-  <div class="checks">${checks.length ? checks.map((c) => `<div class="check"><span>⚠</span><span>${esc(c)}</span></div>`).join("") : `<div class="check ok"><span>✓</span><span>All checks passed. The report is ready to submit.</span></div>`}</div>
+  <div class="checks">${checks.length ? checks.map((c) => `<div class="check"><span>⚠</span><span>${esc(c)}</span></div>`).join("") : `<div class="check ok"><span>✓</span><span>Ready to submit</span></div>`}</div>
   <div class="statement" id="statement">
     <div class="st-head">
       <div class="church">${esc(state.settings.churchName || "Church Name")}</div>
@@ -913,15 +977,14 @@ function sheetSummary(w, locked) {
     <div class="st-scroll"><table class="st">${stRows}</table></div>
 
     <div class="grid2">
-      <div class="panel"><span class="label">Cash In by name · Sunday</span>
+      <div class="panel"><span class="label">Sunday givers</span>
         <div class="small">${t.givers} named giver${t.givers === 1 ? "" : "s"}${t.noNameTotal ? ` + No Name ${money(t.noNameTotal)}` : ""}</div>
         <div class="st-scroll"><table class="st small"><tr class="sec"><td>Name</td>${IN_COLS.map(([, l]) => `<td class="a">${l === "Ministry Support" ? "Ministry" : l}</td>`).join("")}</tr>
           ${giverRows.map(({ name, r }) => `<tr><td>${esc(name)}</td>${IN_COLS.map(([k]) => `<td class="a">${r[k] ? money(r[k], false) : "–"}</td>`).join("")}</tr>`).join("") || `<tr><td colspan="6" class="muted">No entries yet.</td></tr>`}
         </table></div>
         ${acct.length ? `<span class="label">Cash Out by account</span><table class="st small">${acct.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="a">${money(v)}</td></tr>`).join("")}</table>` : ""}
       </div>
-      <div class="panel"><span class="label">Cash count · cash on hand</span>
-        <div class="small muted">Count all cash on hand by bill and coin. It should equal Cash On Hand.</div>
+      <div class="panel"><span class="label">Cash count</span>
         <div class="denoms">${denoms.map((d) => { const q = parseInt((w.count || {})[d]) || 0; return `<div class="denom"><label for="cnt_${String(d).replace(".", "_")}">${esc(state.settings.currency)}${d < 1 ? d.toFixed(2) : d}</label>
           <input id="cnt_${String(d).replace(".", "_")}" inputmode="numeric" data-count="${d}" value="${q || ""}" placeholder="pcs" ${dis}><div class="sub">${money(Math.round(d * 100) * q, false)}</div></div>`; }).join("")}</div>
         <table class="st"><tr><td>Total cash counted</td><td class="a" id="countTotal">${money(t.counted)}</td></tr>
@@ -930,7 +993,7 @@ function sheetSummary(w, locked) {
       </div>
     </div>
 
-    <div class="panel"><span class="label">Opening balance & notes</span>
+    <div class="panel"><span class="label">Notes & signatures</span>
       <div class="grid2">
         <div class="field"><label class="small" for="beginOv">Previous Statement Cash On Hand ${w.beginOverride == null ? "(carried from the previous report)" : "(entered manually)"}</label>
           <input id="beginOv" inputmode="decimal" data-begin value="${w.beginOverride == null ? "" : amtInput(w.beginOverride)}" placeholder="${amtInput(t.begin) || "0.00"} (auto)" ${dis}></div>
@@ -962,16 +1025,16 @@ function viewGivers() {
   const dups = q ? [] : findDuplicates();
   const yr = new Date().getFullYear();
   return `
-  <section class="row"><div style="flex:1 1 240px"><h1>Givers</h1><div class="small muted">${Object.keys(state.givers).length} names on file. Totals are for ${yr}.</div></div>
+  <section class="row"><div style="flex:1 1 240px"><h1>Givers</h1><div class="small muted">${Object.keys(state.givers).length} names · totals for ${yr}</div></div>
     <button class="btn small" data-action="add-giver">+ Add giver</button>
     <button class="btn small" data-action="import">Import</button>
     <button class="btn small" data-action="export-givers">Export CSV</button></section>
-  ${dups.length ? `<section class="panel"><div><h3>Possible duplicates</h3><div class="small muted">These names look alike. Merge them if they are the same person; the entries move to the name you keep.</div></div>
+  ${dups.length ? `<section class="panel"><div><h3>Same person?</h3></div>
     <div>${dups.map((d) => `<div class="dup"><div><b>${esc(d.a.name)}</b> <span class="muted">and</span> <b>${esc(d.b.name)}</b> <span class="small muted">${Math.round(d.score * 100)}% alike</span></div>
       <div class="row"><button class="btn small" data-merge-pair="${d.a.id},${d.b.id}">Merge</button><button class="btn small ghost" data-not-dup="${d.a.id},${d.b.id}">Different people</button></div></div>`).join("")}</div></section>` : ""}
   <section class="panel">
-    <div class="field"><label class="label" for="gq">Search names</label><input id="gq" data-gq value="${esc(ui.giverQuery)}" placeholder="Search, e.g. “dela cruz” or “J. Santos”" autocomplete="off"></div>
-    <div class="small muted">Tick two or more names to merge them into one person.</div>
+    <div class="field"><label class="label" for="gq">Search</label><input id="gq" data-gq value="${esc(ui.giverQuery)}" placeholder="Type a name" autocomplete="off"></div>
+    <div class="small muted">Tick 2 or more to merge.</div>
     <div class="giver-list">${gs.map((g) => { const tt = totals[g.id] || { y: 0, n: 0 }; return `<div class="giver">
       <input type="checkbox" id="sel_${g.id}" data-sel="${g.id}" ${ui.selected.has(g.id) ? "checked" : ""} aria-label="Select ${esc(g.name)}">
       <div style="min-width:0"><button class="btn ghost small" style="padding:0;min-height:0;font-weight:600" data-edit-giver="${g.id}">${esc(g.name)}</button>
@@ -1100,7 +1163,10 @@ function action(a) {
       const r = { id: uid("x"), date: last?.date || (todayISO() <= w.id && todayISO() >= addDays(w.id, -6) ? todayISO() : w.id), voucher: nextVoucher(w), description: "", account: "", receivedBy: "", amount: 0 };
       mutateWeek((w) => w.cashOut.push(r)); document.getElementById("ds_" + r.id)?.focus(); return;
     }
-    case "xlsx": return exportXlsx(w);
+    case "xlsx": return rangeDialog(w && w.id);
+    case "xlsx-range": return rangeDialog(ui.view === "report" ? ui.weekId : null);
+    case "add-past": return addPastDialog();
+    case "toggle-all": ui.showAll = !ui.showAll; return render();
     case "submit": {
       const checks = weekChecks(w);
       return confirmDialog("Submit this report?", checks.length ? `There ${checks.length === 1 ? "is 1 item" : `are ${checks.length} items`} to review:<ul>${checks.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>You can still submit, and reopen later if needed.` : "All checks passed. Submitting locks the report from further edits.", "Submit report", () => { mutateWeek((w) => { w.status = "submitted"; w.submittedAt = Date.now(); }); if (ui.hasDrive && state.settings.driveAuto && driveFolderId()) saveWeekToDrive(state.weeks[ui.weekId]); });
@@ -1110,7 +1176,7 @@ function action(a) {
     case "add-giver": return giverDialog(null);
     case "import": return importDialog();
     case "export-givers": return exportGivers();
-    case "export-all": return exportAllXlsx();
+    case "export-all": return rangeDialog(null);
     case "drive-week": return saveWeekToDrive(w);
     case "drive-all": return syncAllToDrive();
     case "drive-app": return saveAppCopyToDrive();
@@ -1224,11 +1290,11 @@ async function memberChange(kind, email) {
 }
 
 // ---------- dialogs ----------
-function modal(html, onMount) {
+function modal(html, onMount, opts = {}) {
   const L = $("#layer"); L.innerHTML = `<div class="modal-bg" id="mbg"><div class="modal" role="dialog" aria-modal="true">${html}</div></div>`;
   $("#mbg").addEventListener("click", (e) => { if (e.target.id === "mbg" || e.target.closest("[data-close]")) closeModal(); });
   onMount && onMount($("#mbg .modal"));
-  const f = $("#mbg input:not([type=checkbox]):not([type=radio]), #mbg textarea"); f && f.focus();
+  if (opts.focus !== false) { const f = $("#mbg input:not([type=checkbox]):not([type=radio]):not([type=date]), #mbg textarea"); f && f.focus(); }
 }
 function closeModal() { $("#layer").innerHTML = ""; }
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("#mbg")) closeModal(); });
