@@ -74,3 +74,13 @@ In the old app: **Settings → Download backup (.json)**. In the Firebase app, s
 ### Testing locally
 
 `npx firebase-tools emulators:start --only auth,firestore --project demo-church`, then serve `web/` with a `firebase-config.js` that sets `projectId: "demo-church"` and `emulator: { auth: "http://127.0.0.1:9099", firestore: "127.0.0.1:8080" }`.
+
+## Funds: Cash and Online
+
+Money is kept in two funds, each with its own holder and report:
+
+- **Cash** (reports in `weeks/{sunday}`) and **Online** (GCash/bank, reports in `funds/online/weeks/{sunday}`). Names, holders and default Counted / Verified / Noted names are set in **Settings → Funds**.
+- Every report screen has a fund switch. **Summary → All funds** is the combined report: all entries together, each fund's balance with its holder, and **Total funds**.
+- Online entries have a **Ref #** column. **Move money** (Cash Out tab) records deposits/withdrawals between funds; they change each fund's balance but are not cash in or out.
+- **Who can edit:** the owner edits everything. In **Settings → Account & members** the owner gives each member a fund; members edit only that fund and see the rest read-only. `firestore.rules` enforces this on the server.
+- Downloads (Excel / JPEG) ask which fund, or all funds combined. **Givers → Download** gives each giver's totals for any date range, plus a Details sheet.

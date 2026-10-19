@@ -1,7 +1,8 @@
 rules_version = '2';
 // Who can use the ledger:
-//  - the OWNER (below) always, and can edit the member list
-//  - anyone whose Google email is in access/members.emails (added in the app: Settings → Members)
+//  - the OWNER (below) can see and edit everything, and manages the member list
+//  - members (access/members.emails) can see everything; each can edit only the fund the owner
+//    assigned them in access/members.roles ("cash" or "online")
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() {
@@ -9,20 +10,33 @@ service cloud.firestore {
     }
     function email() { return request.auth.token.email.lower(); }
     function isOwner() { return signedIn() && email() in ['alecstillon23@gmail.com']; }
+    function access() { return get(/databases/$(database)/documents/access/members).data; }
     function isMember() {
       return isOwner() || (signedIn()
         && exists(/databases/$(database)/documents/access/members)
-        && email() in get(/databases/$(database)/documents/access/members).data.emails);
+        && email() in access().emails);
+    }
+    function canEditFund(fund) {
+      return isOwner() || (isMember() && access().get('roles', {}).get(email(), '') == fund);
     }
 
     match /access/members {
       allow read: if isMember();
-      allow write: if isOwner() && request.resource.data.keys().hasOnly(['emails'])
+      allow write: if isOwner() && request.resource.data.keys().hasOnly(['emails', 'roles'])
                    && request.resource.data.emails is list && request.resource.data.emails.size() <= 50;
     }
     match /settings/{id} { allow read, write: if isMember(); }
     match /givers/{id}   { allow read, write: if isMember(); }
-    match /weeks/{id}    { allow read, write: if isMember(); }
+    // Cash fund reports
+    match /weeks/{id} {
+      allow read: if isMember();
+      allow write: if canEditFund('cash');
+    }
+    // Other funds' reports (e.g. funds/online/weeks/2026-11-01)
+    match /funds/{fund}/weeks/{id} {
+      allow read: if isMember();
+      allow write: if canEditFund(fund);
+    }
     // everything else is closed
   }
 }

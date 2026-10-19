@@ -117,11 +117,21 @@ main > *, .sheet-box > *, .statement > * { min-width: 0; }
 .week-item .amt { font-family: var(--f-num); font-variant-numeric: tabular-nums; text-align: right; font-size: .95rem; }
 .wk-date { font-weight: 600; font-size: 1.05rem; margin-bottom: 4px; }
 .big-actions .btn { flex: 1 1 140px; }
+.funds-line { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: .95rem; }
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.fund-box { border: 1px solid var(--grid); border-radius: 10px; padding: 10px; display: grid; gap: 8px; }
+.member { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--grid); }
+.member .em { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+.member select { border: 1px solid var(--line); border-radius: 8px; padding: 8px; background: var(--sheet); font-size: 1rem; }
+.fundbar { display: flex; gap: 6px; flex-wrap: wrap; }
+.fundbar .btn { min-height: 40px; }
+.fundbar .btn.on { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.ro-note { background: var(--head); border-radius: 8px; padding: 8px 12px; font-size: .95rem; }
 .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
 .btn.pick { flex-direction: column; gap: 2px; min-height: 64px; font-size: 1.1rem; }
-.grand { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 10px; background: var(--in-soft); color: var(--in); font-size: 1.1rem; }
-.grand b { font-size: 1.25rem; }
+.grandtotal { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 10px; background: var(--in-soft); color: var(--in); font-size: 1.1rem; }
+.grandtotal b { font-size: 1.25rem; }
 .panel.mid { padding: 12px; }
 details.mid { display: block; min-width: 0; }
 details.mid > * + * { margin-top: 10px; }
@@ -192,7 +202,9 @@ table.sheet .w-short { min-width: 96px; }
 .st-head .doc { font-weight: 600; letter-spacing: .08em; text-transform: uppercase; font-size: .8rem; }
 table.st { width: 100%; border-collapse: collapse; font-size: 1rem; }
 table.st td { padding: 6px 8px; border-bottom: 1px solid var(--grid); vertical-align: top; }
-table.st td.a { text-align: right; font-family: var(--f-num); font-variant-numeric: tabular-nums; white-space: nowrap; width: 9.5em; }
+table.st td.a { text-align: right; font-family: var(--f-num); font-variant-numeric: tabular-nums; white-space: nowrap; width: 1%; }
+table.st td:not(.a) { overflow-wrap: break-word; }
+table.st.small td:first-child { min-width: 120px; }
 table.st tr.sec td { font-weight: 700; background: var(--head); text-transform: uppercase; letter-spacing: .05em; font-size: .78rem; }
 table.st tr.sub td { font-weight: 600; border-top: 1px solid var(--ink); }
 table.st tr.grand td { font-weight: 700; border-top: 2px solid var(--ink); border-bottom: 3px double var(--ink); font-size: 1rem; }
@@ -350,11 +362,27 @@ const DEFAULT_SETTINGS = {
   accounts: DEFAULT_ACCOUNTS,
   treasurer: "", counter: "", pastor: "",
   driveFolder: "", driveAuto: true,
+  funds: {
+    cash: { name: "Cash", holder: "", counted: "", verified: "", noted: "" },
+    online: { name: "Online", holder: "", counted: "", verified: "", noted: "" },
+  },
 };
-function newWeek(id) {
-  return { id, status: "open", cashIn: [], noName: {}, midweek: { date: addDays(id, -4) }, cashOut: [], count: {}, beginOverride: null,
-    preparedBy: state.settings.treasurer || "", countedBy: state.settings.counter || "", approvedBy: state.settings.pastor || "",
-    notes: "", createdAt: Date.now() };
+// ---------- funds: where the money is kept, each with its own holder and report ----------
+const FUND_IDS = ["cash", "online"];
+function fundCfg(f) { const d = DEFAULT_SETTINGS.funds[f] || { name: f }; return { ...d, ...((state.settings.funds || {})[f] || {}) }; }
+const fundName = (f) => (f === "all" ? "All funds" : fundCfg(f).name || f);
+const fundLabel = (f) => { const c = fundCfg(f); return c.holder ? `${c.name} · ${c.holder}` : c.name; };
+const curFund = () => (FUND_IDS.includes(ui.fund) ? ui.fund : "cash");
+/** What this person may edit: "all", a fund id, or "none". Without Firebase everyone edits everything. */
+const myRole = () => (typeof Fb !== "undefined" && Fb.on ? Fb.role : "all");
+const canEditFund = (f) => myRole() === "all" || myRole() === f;
+const weeksOf = (f) => state.funds[f] || (state.funds[f] = {});
+const fundPath = (f, id) => (f === "cash" ? "weeks/" + id : `funds/${f}/weeks/${id}`);
+function newWeek(id, fund = curFund()) {
+  const c = fundCfg(fund);
+  return { id, fund, status: "open", cashIn: [], noName: {}, midweek: { date: addDays(id, -4) }, cashOut: [], transfers: [], count: {}, beginOverride: null,
+    preparedBy: c.counted || (fund === "cash" ? state.settings.treasurer : "") || "", countedBy: c.verified || (fund === "cash" ? state.settings.counter : "") || "",
+    approvedBy: c.noted || state.settings.pastor || "", notes: "", createdAt: Date.now() };
 }
 
 /** Fill in fields that older saved reports may lack. */
@@ -367,12 +395,26 @@ function fixWeek(w) {
   w.midweek = w.midweek && typeof w.midweek === "object" ? w.midweek : {};
   if (!w.midweek.date) w.midweek.date = addDays(w.id, -4);
   w.count = w.count || {};
+  w.transfers = Array.isArray(w.transfers) ? w.transfers : [];
+  if (!w.fund) w.fund = "cash";
   return w;
 }
 
 // ---------- state ----------
-const state = { settings: clone(DEFAULT_SETTINGS), givers: {}, weeks: {} };
-const ui = { view: "home", weekId: null, tab: "in", giverQuery: "", selected: new Set(), pendingRender: false };
+const state = { settings: clone(DEFAULT_SETTINGS), givers: {}, funds: { cash: {}, online: {} } };
+// state.weeks = the reports of the fund being viewed (most screens work on one fund at a time)
+Object.defineProperty(state, "weeks", { get: () => weeksOf(curFund()), set: (v) => { state.funds[curFund()] = v; }, enumerable: false });
+/** Every saved report of every fund. */
+const allDocs = () => FUND_IDS.flatMap((f) => Object.values(weeksOf(f)));
+/** Sundays that have a report in any fund. */
+const allWeekIds = () => [...new Set(FUND_IDS.flatMap((f) => Object.keys(weeksOf(f))))].sort();
+const docFor = (f, id) => weeksOf(f)[id] || null;
+function mergeSettings(d) {
+  const s = { ...clone(DEFAULT_SETTINGS), ...(d || {}) };
+  s.funds = {}; for (const f of FUND_IDS) s.funds[f] = { ...DEFAULT_SETTINGS.funds[f], ...(((d || {}).funds || {})[f] || {}) };
+  return s;
+}
+const ui = { view: "home", weekId: null, tab: "in", giverQuery: "", selected: new Set(), pendingRender: false, fund: "cash", sumAll: false };
 
 // ---------- Firebase (used when web/firebase-config.js provides a config) ----------
 const FB_VER = "10.12.2";
@@ -402,7 +444,7 @@ const Fb = {
     for (;;) {
       this.user = await new Promise((ok) => { const off = this.auth.onAuthStateChanged((u) => { off(); ok(u); }); });
       if (!this.user) { await this.signInScreen(); continue; }
-      try { await this.db.doc("settings/main").get(); return this.db; }
+      try { await this.db.doc("settings/main").get(); await this.loadAccess(); return this.db; }
       catch (e) {
         if (e && e.code === "permission-denied") { await this.noAccessScreen(); continue; }
         return this.db; // offline: cached data still works
@@ -472,9 +514,18 @@ const Fb = {
       },
     };
   },
-  // Members (owner only can change; see firestore.rules)
-  async members() { const s = await this.db.doc("access/members").get(); return (s.exists && s.data().emails) || []; },
-  async setMembers(list) { await this.db.doc("access/members").set({ emails: list }); },
+  // Members and their funds (only the owner can change these; see firestore.rules)
+  access: { emails: [], roles: {} }, role: "all",
+  async loadAccess() {
+    try { const s = await this.db.doc("access/members").get(); const d = (s.exists && s.data()) || {};
+      this.access = { emails: d.emails || [], roles: d.roles || {} }; } catch {}
+    const e = (this.user && this.user.email || "").toLowerCase();
+    // Signed-in and allowed in, but not on the list: that is the owner
+    this.role = this.access.roles[e] || (this.access.emails.includes(e) ? "none" : "all");
+    return this.access;
+  },
+  async members() { await this.loadAccess(); return this.access.emails; },
+  async setAccess(emails, roles) { await this.db.doc("access/members").set({ emails, roles }); this.access = { emails, roles }; },
 };
 
 // ---------- storage: shared database when hosted, else this device ----------
@@ -504,35 +555,42 @@ const Store = {
       let raw = null; try { raw = localStorage.getItem(LS_KEY); } catch {}
       const seed = document.getElementById("seed-data");
       if (!raw && seed) { raw = seed.textContent; this.seeded = true; }
-      if (raw) { const d = JSON.parse(raw); state.settings = { ...clone(DEFAULT_SETTINGS), ...(d.settings || {}) }; state.givers = d.givers || {}; state.weeks = d.weeks || {}; Object.values(state.weeks).forEach(fixWeek); }
+      if (raw) { const d = JSON.parse(raw); state.settings = mergeSettings(d.settings); state.givers = d.givers || {};
+        state.funds = { cash: (d.funds && d.funds.cash) || d.weeks || {}, online: (d.funds && d.funds.online) || {} };
+        for (const f of FUND_IDS) Object.values(state.funds[f]).forEach((w) => { w.fund = f; fixWeek(w); }); }
     } catch {}
   },
   saveLocal() { try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch {} },
   subscribe() {
-    const db = this.db; let left = 3; let done;
+    const db = this.db; let left = 4; let done;
     const ready = new Promise((r) => (done = r));
     const marker = () => { let hit = false; return () => { if (!hit) { hit = true; if (--left === 0) done(); } }; };
-    const m1 = marker(), m2 = marker(), m3 = marker();
+    const m1 = marker(), m2 = marker(), m3 = marker(), m4 = marker();
     // Firebase: also hear cache-vs-server changes, and count a listener as loaded only once the server answered
     const listen = (ref, next, err, mark) => Fb.on
       ? ref.onSnapshot({ includeMetadataChanges: true }, (snap) => { next(snap); if (!snap.metadata.fromCache) mark(); }, err)
       : ref.onSnapshot((snap) => { next(snap); mark(); }, err);
     listen(db.doc("settings/main"), (snap) => {
       const d = snap.exists ? snap.data() : null;
-      if (d) state.settings = { ...clone(DEFAULT_SETTINGS), ...d };
+      if (d) { const ns = mergeSettings(d); if (JSON.stringify(ns) === JSON.stringify(state.settings)) return; state.settings = ns; }
       requestRender();
     }, () => m1(), m1);
     listen(db.collection("givers").limit(1000), (qs) => {
       const g = {}; qs.docs.forEach((d) => { g[d.id] = { ...d.data(), id: d.id }; });
+      if (JSON.stringify(g) === JSON.stringify(state.givers)) return; // our own save coming back
       state.givers = g; requestRender();
     }, () => { m2(); toast("Could not load the givers list."); }, m2);
-    listen(db.collection("weeks").limit(1000), (qs) => {
-      const w = {}; qs.docs.forEach((d) => { w[d.id] = fixWeek({ ...d.data(), id: d.id }); });
+    const fundListener = (f, ref, mark) => listen(ref, (qs) => {
+      const w = {}; qs.docs.forEach((d) => { w[d.id] = fixWeek({ ...d.data(), id: d.id, fund: f }); });
       // keep in-flight local edits that have not been written yet, and unsaved blank reports being viewed
-      for (const id in this.timers) if (id !== "_s" && state.weeks[id]) w[id] = state.weeks[id];
-      for (const id in state.weeks) if (state.weeks[id]._draft && !w[id]) w[id] = state.weeks[id];
-      state.weeks = w; requestRender();
-    }, () => { m3(); toast("Could not load weekly reports."); }, m3);
+      const cur = weeksOf(f);
+      for (const key in this.timers) { const [tf, id] = key.split("|"); if (tf === f && cur[id]) w[id] = cur[id]; }
+      for (const id in cur) if (cur[id]._draft && !w[id]) w[id] = cur[id];
+      if (JSON.stringify(w) === JSON.stringify(cur)) return; // nothing new (e.g. our own save coming back)
+      state.funds[f] = w; requestRender();
+    }, () => { mark(); toast("Could not load weekly reports."); }, mark);
+    fundListener("cash", db.collection("weeks").limit(1000), m3);
+    fundListener("online", db.collection("funds/online/weeks").limit(1000), m4);
     return Promise.race([ready, new Promise((r) => setTimeout(r, 8000))]);
   },
   write(path, data) {
@@ -548,12 +606,17 @@ const Store = {
   deleteGiver(id) { delete state.givers[id]; this.remove("givers/" + id); },
   saveWeek(w, delay = 0) {
     delete w._draft;
-    state.weeks[w.id] = w;
-    if (this.mode !== "db") { clearTimeout(this.timers[w.id]); this.timers[w.id] = setTimeout(() => { delete this.timers[w.id]; this.saveLocal(); }, delay); return; }
-    clearTimeout(this.timers[w.id]);
-    this.timers[w.id] = setTimeout(() => { delete this.timers[w.id]; this.write("weeks/" + w.id, state.weeks[w.id]); }, delay);
+    const f = w.fund || "cash"; w.fund = f;
+    weeksOf(f)[w.id] = w;
+    const key = f + "|" + w.id;
+    clearTimeout(this.timers[key]);
+    this.timers[key] = setTimeout(() => {
+      delete this.timers[key];
+      if (this.mode !== "db") return this.saveLocal();
+      const cur = weeksOf(f)[w.id]; if (cur) { const data = { ...cur }; delete data.fund; this.write(fundPath(f, w.id), data); }
+    }, delay);
   },
-  deleteWeek(id) { delete state.weeks[id]; this.remove("weeks/" + id); },
+  deleteWeek(id, f = curFund()) { delete weeksOf(f)[id]; this.remove(fundPath(f, id)); },
 };
 
 // Re-render, but never while someone is typing in the sheet.
@@ -563,10 +626,11 @@ function requestRender() {
   if (a && $("#main").contains(a) && /INPUT|SELECT|TEXTAREA/.test(a.tagName)) { ui.pendingRender = true; return; }
   render();
 }
+// After leaving a box, wait a moment so a tap on a button isn't lost to a redraw.
 document.addEventListener("focusout", () => setTimeout(() => {
   const a = document.activeElement;
   if (ui.pendingRender && !(a && /INPUT|SELECT|TEXTAREA/.test(a.tagName))) { ui.pendingRender = false; render(); }
-}, 0));
+}, 350));
 
 // ---------- name matching ----------
 const TITLES = new Set(["bro", "brother", "sis", "sister", "ptr", "pastor", "ps", "rev", "mr", "mrs", "ms", "miss", "dr", "atty", "engr", "hon", "dcn", "deacon", "elder", "evang", "min", "jr", "sr", "ii", "iii", "family", "fam",
@@ -659,25 +723,62 @@ function weekTotals(w) {
   t.byAccount = {}; for (const r of w.cashOut) { const k = r.account || "Unclassified"; t.byAccount[k] = (t.byAccount[k] || 0) + (r.amount || 0); }
   t.otherBy = {}; for (const r of [...w.cashIn, w.noName]) if (r.other) { const k = titleCase(r.otherNote || "Unspecified"); t.otherBy[k] = (t.otherBy[k] || 0) + r.other; }
   t.givers = new Set(w.cashIn.filter((r) => rowTotal(r) > 0).map((r) => r.giverId || normName(r.name))).size;
-  t.begin = beginBalance(w);
-  t.end = t.begin + t.receipts - t.disb;
+  t.begin = w._begin != null ? w._begin : beginBalance(w);
+  const tr = transfersOf(w); t.tOut = tr.out; t.tIn = tr.in;
+  t.end = t.begin + t.receipts - t.disb - t.tOut + t.tIn;
   t.counted = countTotal(w);
   t.hasCount = Object.values(w.count || {}).some((q) => q > 0);
   return t;
 }
-const sortedWeekIds = () => Object.keys(state.weeks).sort();
+const sortedWeekIds = (f = curFund()) => Object.keys(weeksOf(f)).sort();
+/** Money moved out of this fund to another (recorded on this report) and into it (recorded on the other fund's report). */
+function transfersOf(w) {
+  if (!w || w.fund === "all") return { out: 0, in: 0 };
+  const out = (w.transfers || []).reduce((s, x) => s + (x.amount || 0), 0);
+  let inn = 0; for (const f of FUND_IDS) if (f !== w.fund) { const o = docFor(f, w.id); if (o) for (const x of o.transfers || []) if ((x.to || "") === w.fund) inn += x.amount || 0; }
+  return { out, in: inn };
+}
 function beginBalance(w, depth = 0) {
+  const f = w.fund || "cash";
   if (w.beginOverride != null) return w.beginOverride;
   if (depth > 400) return 0;
-  const prevId = sortedWeekIds().filter((id) => id < w.id).pop();
+  const prevId = sortedWeekIds(f).filter((id) => id < w.id).pop();
   if (!prevId) return 0;
-  const p = state.weeks[prevId]; const t = weekTotalsShallow(p);
-  return beginBalance(p, depth + 1) + t.receipts - t.disb;
+  const p = docFor(f, prevId); const t = weekTotalsShallow(p);
+  return beginBalance(p, depth + 1) + t.receipts - t.disb - t.tOut + t.tIn;
 }
 function weekTotalsShallow(w) {
   fixWeek(w); let receipts = rowTotal(w.noName) + rowTotal(w.midweek); for (const r of w.cashIn) receipts += rowTotal(r);
   const disb = w.cashOut.reduce((s, r) => s + (r.amount || 0), 0);
-  return { receipts, disb };
+  const tr = transfersOf(w);
+  return { receipts, disb, tOut: tr.out, tIn: tr.in };
+}
+/** A fund's balance at the start of a Sunday (0 if it has no reports before). */
+function fundBegin(f, id) {
+  const d = docFor(f, id); if (d) return beginBalance(d);
+  const prevId = sortedWeekIds(f).filter((x) => x < id).pop(); if (!prevId) return 0;
+  const p = docFor(f, prevId); return weekTotals(p).end;
+}
+/** All funds combined for one Sunday (read-only). Moves between funds cancel out. */
+function consolidated(id) {
+  const docs = FUND_IDS.map((f) => docFor(f, id)).filter(Boolean).map(fixWeek);
+  const tag = (rows, f) => rows.map((r) => ({ ...r, _fund: f }));
+  const noName = {}; for (const d of docs) for (const [k] of IN_COLS) if (d.noName[k]) noName[k] = (noName[k] || 0) + d.noName[k];
+  noName.otherNote = docs.map((d) => d.noName.otherNote).filter(Boolean).join(", ");
+  const m = fixWeek({ id, fund: "all", status: docs.length && docs.every((d) => d.status === "submitted") ? "submitted" : "open",
+    cashIn: docs.flatMap((d) => tag(d.cashIn, d.fund)), cashOut: docs.flatMap((d) => tag(d.cashOut, d.fund)), noName,
+    midweek: (docFor("cash", id) || {}).midweek || { date: addDays(id, -4) }, transfers: [], count: {},
+    notes: docs.map((d) => d.notes).filter(Boolean).join(" · ") });
+  m._begin = FUND_IDS.reduce((s, f) => s + fundBegin(f, id), 0);
+  m._docs = docs;
+  return m;
+}
+/** The report to download for a Sunday: one fund's, or all funds combined. */
+function reportFor(fund, id) { return fund === "all" ? consolidated(id) : (docFor(fund, id) || fixWeek(newWeek(id, fund))); }
+/** Per-fund balances for a Sunday, for the "Funds" block of the combined report. */
+function fundBalances(id) {
+  return FUND_IDS.map((f) => { const d = docFor(f, id); const t = d ? weekTotals(d) : null; const begin = t ? t.begin : fundBegin(f, id);
+    return { f, name: fundName(f), holder: fundCfg(f).holder, begin, end: t ? t.end : begin, t }; });
 }
 function denomList() { return String(state.settings.denominations || "").split(/[,\s]+/).map(Number).filter((n) => n > 0); }
 function countTotal(w) { let s = 0; for (const d of denomList()) s += Math.round(d * 100) * (parseInt((w.count || {})[d]) || 0); return s; }
@@ -696,7 +797,11 @@ function weekChecks(w) {
   if (outBad.length) out.push(`${outBad.length} Cash Out row(s) are missing a date, particulars, or "Received by".`);
   const outRange = w.cashOut.filter((r) => r.date && (r.date < addDays(w.id, -6) || r.date > addDays(w.id, 1)));
   if (outRange.length) out.push(`${outRange.length} expense date(s) fall outside this week (${periodLabel(w.id)}).`);
-  if (t.end < 0) out.push(`Cash On Hand is negative (${money(t.end)}). Check the beginning balance or disbursements.`);
+  if (w.fund !== "cash") {
+    const noRef = [...w.cashIn.filter((r) => rowTotal(r) > 0), ...w.cashOut.filter((r) => r.amount)].filter((r) => !String(r.ref || "").trim());
+    if (noRef.length) out.push(`${noRef.length} online entr${noRef.length === 1 ? "y has" : "ies have"} no reference number.`);
+  }
+  if (t.end < 0) out.push(`${fundName(w.fund)} balance is negative (${money(t.end)}). Check the starting balance or cash out.`);
   return out;
 }
 
@@ -734,13 +839,16 @@ function ensureCurrentWeek() {
 
 function viewHome() {
   const cur = ensureCurrentWeek();
-  const w = state.weeks[cur], t = weekTotals(w), st = weekStatus(w);
-  const prevOpen = sortedWeekIds().filter((id) => id < cur && state.weeks[id].status !== "submitted" && !state.weeks[id]._draft);
+  const w = consolidated(cur), t = weekTotals(w), st = weekStatus(w);
+  const myF = FUND_IDS.find(canEditFund) || curFund();
+  const bal = fundBalances(cur);
+  const editable = FUND_IDS.filter(canEditFund);
+  const prevOpen = editable.flatMap((f) => sortedWeekIds(f).filter((id) => id < cur && docFor(f, id).status !== "submitted" && !docFor(f, id)._draft).map((id) => ({ id, f })));
   const needsName = !state.settings.churchName;
   const noGivers = !Object.keys(state.givers).length;
-  const allIds = sortedWeekIds().reverse().filter((id) => id === cur || !state.weeks[id]._draft);
+  const allIds = [...new Set([cur, ...allWeekIds()])].sort().reverse().filter((id) => id === cur || FUND_IDS.some((f) => docFor(f, id) && !docFor(f, id)._draft));
   const list = (ui.showAll ? allIds : allIds.slice(0, 6)).map((id) => {
-    const x = state.weeks[id], xt = weekTotals(x), xs = weekStatus(x);
+    const x = consolidated(id), xt = weekTotals(x), xs = weekStatus(x);
     return `<button class="week-item" data-open-week="${id}">
       <div><div class="wk-date">${esc(fmtDate(id, { weekday: "short", month: "short", day: "numeric", year: "numeric" }))}</div>
         <div class="row" style="gap:6px"><span class="pill ${xs.key}">${xs.text}</span>${x.driveFileId ? `<span class="pill done">In Drive</span>` : ""}</div></div>
@@ -756,17 +864,18 @@ function viewHome() {
     <div><div class="hero-week" id="curWeek">${esc(fmtDate(cur, { month: "long", day: "numeric", year: "numeric" }))}</div>
       <div class="muted">Due ${esc(fmtDate(addDays(cur, 1), { weekday: "long", month: "short", day: "numeric" }))}</div></div>
     <div class="kpis">
-      <div class="kpi"><span class="label">Last week's cash</span><span class="v">${money(t.begin)}</span></div>
+      <div class="kpi"><span class="label">Last week</span><span class="v">${money(t.begin)}</span></div>
       <div class="kpi in"><span class="label">Cash in</span><span class="v">${money(t.receipts)}</span></div>
       <div class="kpi out"><span class="label">Cash out</span><span class="v">${money(t.disb)}</span></div>
-      <div class="kpi"><span class="label">Cash on hand</span><span class="v">${money(t.end)}</span></div>
+      <div class="kpi"><span class="label">Total funds</span><span class="v">${money(t.end)}</span></div>
     </div>
-    <div class="row big-actions"><button class="btn primary" data-open-week="${cur}" data-tab="in">Cash In</button>
-      <button class="btn" data-open-week="${cur}" data-tab="out">Cash Out</button>
-      <button class="btn" data-open-week="${cur}" data-tab="sum">Summary</button></div>
+    <div class="funds-line">${bal.map((b) => `<span><b>${esc(b.name)}</b>${b.holder ? ` <span class="muted">(${esc(b.holder)})</span>` : ""} <span class="num">${money(b.end)}</span></span>`).join("")}</div>
+    <div class="row big-actions"><button class="btn primary" data-open-week="${cur}" data-open-fund="${myF}" data-tab="in">Cash In</button>
+      <button class="btn" data-open-week="${cur}" data-open-fund="${myF}" data-tab="out">Cash Out</button>
+      <button class="btn" data-open-week="${cur}" data-open-fund="${myF}" data-tab="sum">Summary</button></div>
   </section>
   ${prevOpen.length ? `<div class="panel" style="border-color:var(--warn)"><b style="color:var(--warn)">Not submitted yet</b>
-    ${prevOpen.map((id) => `<div class="row"><span>${fmtDate(id)}</span><span class="spacer"></span><button class="btn small" data-open-week="${id}" data-tab="sum">Finish</button></div>`).join("")}</div>` : ""}
+    ${prevOpen.map(({ id, f }) => `<div class="row"><span>${fmtDate(id)} · ${esc(fundName(f))}</span><span class="spacer"></span><button class="btn small" data-open-week="${id}" data-open-fund="${f}" data-tab="sum">Finish</button></div>`).join("")}</div>` : ""}
   <section class="panel"><div class="row"><h2 style="flex:1">Reports</h2></div>
     <div class="row big-actions"><button class="btn primary" data-action="add-past">+ Add past Sunday</button><button class="btn" data-action="xlsx-range">Download</button></div>
     <div class="weeks">${list}</div>
@@ -778,7 +887,7 @@ function addPastDialog() {
   const cur = sundayOf(todayISO()); const items = [];
   for (let i = 1; i <= 10; i++) items.push(addDays(cur, -7 * i));
   modal(`<h2>Add past Sunday</h2>
-    <div class="pick-grid">${items.map((id) => { const has = state.weeks[id] && !state.weeks[id]._draft;
+    <div class="pick-grid">${items.map((id) => { const has = FUND_IDS.some((f) => docFor(f, id) && !docFor(f, id)._draft);
       return `<button class="btn pick" data-pick-week="${id}"><b>${esc(fmtDate(id, { month: "short", day: "numeric" }))}</b><span class="small muted">${has ? "Open" : "Add"}</span></button>`; }).join("")}</div>
     <div class="field"><label class="small" for="pastOther">Other date</label><input type="date" id="pastOther" max="${cur}"></div>
     <div class="row"><span class="spacer"></span><button class="btn" data-close>Cancel</button></div>`, (m) => {
@@ -790,7 +899,7 @@ function addPastDialog() {
 
 /** Download Excel for a range of Sundays. */
 function rangeDialog(defaultId) {
-  const ids = sortedWeekIds().filter((id) => !state.weeks[id]._draft || id === defaultId);
+  const ids = [...new Set([...allWeekIds().filter((id) => FUND_IDS.some((f) => docFor(f, id) && !docFor(f, id)._draft)), ...(defaultId ? [defaultId] : [])])].sort();
   if (!ids.length) return toast("No reports yet.");
   const opts = (sel) => ids.slice().reverse().map((id) => `<option value="${id}" ${id === sel ? "selected" : ""}>${esc(fmtDate(id))}</option>`).join("");
   const last = ids[ids.length - 1], first = ids[0];
@@ -801,6 +910,7 @@ function rangeDialog(defaultId) {
   modal(`<h2>Download</h2>
     <div class="seg" role="radiogroup" aria-label="File type">
       <button class="btn" data-kind="xlsx" role="radio">Excel</button><button class="btn" data-kind="jpg" role="radio">Image (JPEG)</button></div>
+    <div class="field"><label class="small" for="rgFund">Fund</label><select id="rgFund"><option value="all">All funds (combined)</option>${FUND_IDS.map((f) => `<option value="${f}" ${ui.view === "report" && !ui.sumAll && ui.tab !== "sum" && f === curFund() ? "" : ""}>${esc(fundLabel(f))}</option>`).join("")}</select></div>
     <div class="row" id="rgQuick">${Object.keys(quick).map((k) => `<button class="btn small" data-quick="${k}">${k}</button>`).join("")}</div>
     <div class="grid2"><div class="field"><label class="small" for="rgFrom" id="rgFromLbl">From</label><select id="rgFrom">${opts(d)}</select></div>
       <div class="field" id="rgToBox"><label class="small" for="rgTo">To</label><select id="rgTo">${opts(d)}</select></div></div>
@@ -818,7 +928,8 @@ function rangeDialog(defaultId) {
     m.querySelectorAll("[data-kind]").forEach((b) => b.addEventListener("click", () => setKind(b.dataset.kind)));
     from.onchange = info; to.onchange = info; setKind(kind);
     m.querySelectorAll("[data-quick]").forEach((b) => b.addEventListener("click", () => { const [a, z] = quick[b.dataset.quick]; from.value = a; to.value = z; info(); }));
-    $("#rgGo", m).addEventListener("click", () => { const sel = pick(); closeModal(); kind === "jpg" ? exportImage(state.weeks[sel[0]]) : exportRange(sel); });
+    if (ui.view === "report" && !(ui.tab === "sum" && ui.sumAll)) $("#rgFund", m).value = curFund();
+    $("#rgGo", m).addEventListener("click", () => { const sel = pick(), fund = $("#rgFund", m).value; closeModal(); kind === "jpg" ? exportImage(reportFor(fund, sel[0])) : exportRange(sel, fund); });
   }, { focus: false });
 }
 
@@ -832,7 +943,7 @@ async function statementImage(w) {
   const rowH = (k) => (k === "sec" ? 46 : k === "grand" ? 64 : 44);
   let H = P + 150 + R.reduce((s, [, , k]) => s + rowH(k), 0) + 40;
   if (givers.length) H += 60 + 40 + givers.length * 38 + 30;
-  H += 150 + P;
+  H += (w.fund === "all" ? Math.max(1, (w._docs || []).length) * 140 : 130) + P;
   const c = document.createElement("canvas"); c.width = W; c.height = H;
   const g = c.getContext("2d");
   const ink = "#1d2230", muted = "#5f6676", line = "#d9dde5", band = "#eef0f4", accent = "#7a2338", red = "#a3361f";
@@ -843,7 +954,8 @@ async function statementImage(w) {
   // header
   g.fillStyle = accent; g.fillRect(0, 0, W, 10);
   text(state.settings.churchName || "Church", W / 2, y + 40, `700 40px ${sans}`, ink, "center");
-  text("STATEMENT OF ACCOUNT", W / 2, y + 82, `600 22px ${sans}`, muted, "center");
+  const fh = w.fund === "all" ? "ALL FUNDS" : `${fundName(w.fund).toUpperCase()}${fundCfg(w.fund).holder ? ` · HELD BY ${fundCfg(w.fund).holder.toUpperCase()}` : ""}`;
+  text(`STATEMENT OF ACCOUNT · ${fh}`, W / 2, y + 82, `600 22px ${sans}`, muted, "center");
   text(`Sunday Service · ${fmtDate(w.id, { month: "long", day: "numeric", year: "numeric" })}`, W / 2, y + 118, `400 26px ${sans}`, ink, "center");
   y += 140; g.fillStyle = ink; g.fillRect(P, y, IW, 3); y += 10;
   // statement lines
@@ -874,45 +986,53 @@ async function statementImage(w) {
     });
     y += 30;
   }
-  // signatures
-  const sig = [["Counted", w.preparedBy], ["Verified", w.countedBy], ["Noted", w.approvedBy]];
+  // signatures (one set per fund on the combined report)
+  const sets = w.fund === "all" ? (w._docs || []).map((d) => [fundName(d.fund), d]) : [[null, w]];
   const sw = (IW - 40) / 3;
-  sig.forEach(([l, v], i) => { const x = P + i * (sw + 20); y; g.fillStyle = ink; g.fillRect(x, y + 70, sw, 2);
-    text(v || "", x + sw / 2, y + 60, `600 22px ${sans}`, ink, "center", sw); text(l, x + sw / 2, y + 100, `400 18px ${sans}`, muted, "center", sw); });
+  sets.forEach(([label, d]) => {
+    if (label) { text(label.toUpperCase(), P, y + 24, `700 18px ${sans}`, muted); y += 20; }
+    const sig = [["Counted", d.preparedBy], ["Verified", d.countedBy], ["Noted", d.approvedBy]];
+    sig.forEach(([l, v], i) => { const x = P + i * (sw + 20); g.fillStyle = ink; g.fillRect(x, y + 70, sw, 2);
+      text(v || "", x + sw / 2, y + 60, `600 22px ${sans}`, ink, "center", sw); text(l, x + sw / 2, y + 100, `400 18px ${sans}`, muted, "center", sw); });
+    y += 120;
+  });
   return new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.92));
 }
 async function exportImage(w) {
   if (!w) return;
   const blob = await statementImage(w);
   if (!blob) return toast("Could not make the picture.");
-  saveFile(`${fileBase()}-Statement-${w.id}.jpg`, blob);
+  saveFile(`${fileBase()}-${w.fund === "all" ? "All-Funds" : fundName(w.fund).replace(/[^a-z0-9]+/gi, "-")}-Statement-${w.id}.jpg`, blob);
 }
 
-function exportRange(sel) {
+function exportRange(sel, fund = "all") {
   if (!window.XLSX) return toast("Excel could not load. Check your internet.");
   if (!sel.length) return;
-  if (sel.length === 1) return exportXlsx(state.weeks[sel[0]]);
+  if (sel.length === 1) return exportXlsx(reportFor(fund, sel[0]));
   const wb = XLSX.utils.book_new(); const used = new Set();
-  const head = ["Sunday", "Midweek", ...IN_COLS.map(([, l]) => l), "Total Cash In", "Total Cash Out", "Cash On Hand"];
-  const rows = [[state.settings.churchName || "Church"], [`Statements ${fmtDate(sel[0])} to ${fmtDate(sel[sel.length - 1])}`], [], head];
+  const head = ["Sunday", "Midweek", ...IN_COLS.map(([, l]) => l), "Total Cash In", "Total Cash Out", fund === "all" ? "Total Funds" : fund === "cash" ? "Cash On Hand" : "Balance"];
+  const rows = [[state.settings.churchName || "Church"], [`${fundName(fund)} · Statements ${fmtDate(sel[0])} to ${fmtDate(sel[sel.length - 1])}`], [], head];
   const tot = Array(head.length - 1).fill(0);
-  sel.forEach((id) => { const t = weekTotals(state.weeks[id]); const vals = [t.midTotal, ...IN_COLS.map(([k]) => t.sun[k]), t.receipts, t.disb, t.end];
+  sel.forEach((id) => { const t = weekTotals(reportFor(fund, id)); const vals = [t.midTotal, ...IN_COLS.map(([k]) => t.sun[k]), t.receipts, t.disb, t.end];
     vals.forEach((v, i) => { if (i < vals.length - 1) tot[i] += v; }); rows.push([fmtDate(id), ...vals.map(fromCents)]); });
   rows.push(["Total", ...tot.slice(0, -1).map(fromCents), null]);
   const ws0 = XLSX.utils.aoa_to_sheet(rows); for (const k in ws0) if (k[0] !== "!" && ws0[k].t === "n") ws0[k].z = NUMF;
   ws0["!cols"] = head.map(() => ({ wch: 15 }));
   XLSX.utils.book_append_sheet(wb, ws0, "Summary");
-  sel.slice().reverse().forEach((id) => XLSX.utils.book_append_sheet(wb, buildStatementSheet(state.weeks[id]), sheetTabName(id, used)));
-  saveFile(`${fileBase()}-Statements-${sel[0]}-to-${sel[sel.length - 1]}.xlsx`, xlsxBlob(wb));
+  sel.slice().reverse().forEach((id) => XLSX.utils.book_append_sheet(wb, buildStatementSheet(reportFor(fund, id)), sheetTabName(id, used)));
+  saveFile(`${fileBase()}-${fund === "all" ? "All-Funds" : fundName(fund).replace(/[^a-z0-9]+/gi, "-")}-Statements-${sel[0]}-to-${sel[sel.length - 1]}.xlsx`, xlsxBlob(wb));
 }
 
 function viewReport() {
-  const id = ui.weekId && state.weeks[ui.weekId] ? ui.weekId : ensureCurrentWeek();
+  const id = ui.weekId || ensureCurrentWeek();
   ui.weekId = id;
-  const w = state.weeks[id], st = weekStatus(w), locked = w.status === "submitted";
-  const ids = sortedWeekIds(), i = ids.indexOf(id);
-  const tab = ui.tab;
-  const body = tab === "in" ? sheetIn(w, locked) : tab === "out" ? sheetOut(w, locked) : sheetSummary(w, locked);
+  const fund = curFund(), w = weekFor(id), st = weekStatus(w);
+  const mine = canEditFund(fund), locked = w.status === "submitted" || !mine;
+  const ids = [...new Set([...allWeekIds(), id])].sort(), i = ids.indexOf(id);
+  const tab = ui.tab, all = tab === "sum" && ui.sumAll;
+  const body = all ? sheetSummaryAll(id) : tab === "in" ? sheetIn(w, locked) : tab === "out" ? sheetOut(w, locked) : sheetSummary(w, locked);
+  const fundBar = `<div class="fundbar" role="radiogroup" aria-label="Fund">${FUND_IDS.map((f) => `<button class="btn ${!all && f === fund ? "on" : ""}" data-fund-pick="${f}" role="radio" aria-checked="${!all && f === fund}">${esc(fundLabel(f))}</button>`).join("")}
+    ${tab === "sum" ? `<button class="btn ${all ? "on" : ""}" data-fund-pick="all" role="radio" aria-checked="${all}">All funds</button>` : ""}</div>`;
   return `
   <section class="report-head">
     <div class="title"><span class="label">Sunday</span>
@@ -932,7 +1052,9 @@ function viewReport() {
       <button role="tab" aria-selected="${tab === "sum"}" data-tab-btn="sum"><span class="dot sum"></span>Summary</button>
     </div>
     <div class="sheet-box" role="tabpanel">
-      ${locked ? `<div class="locked-note row"><span>🔒 Submitted</span><span class="spacer"></span><button class="btn small" data-action="reopen">Edit</button></div>` : ""}
+      ${fundBar}
+      ${all ? "" : !mine ? `<div class="ro-note">👁 View only · ${esc(fundCfg(fund).holder || fundName(fund) + " holder")} records ${esc(fundName(fund))}</div>`
+        : w.status === "submitted" ? `<div class="locked-note row"><span>🔒 Submitted</span><span class="spacer"></span><button class="btn small" data-action="reopen">Edit</button></div>` : ""}
       ${body}
     </div>
   </div>`;
@@ -940,7 +1062,7 @@ function viewReport() {
 const letters = (from, n) => Array.from({ length: n }, (_, i) => `<th>${String.fromCharCode(65 + from + i)}</th>`).join("") + "<th></th>";
 
 function sheetIn(w, locked) {
-  const t = weekTotals(w); const dis = locked ? "disabled" : "";
+  const t = weekTotals(w); const dis = locked ? "disabled" : ""; const online = w.fund !== "cash";
   const amtCell = (attr, id, val) => `<td class="w-amt"><input class="amt" id="${id}" inputmode="decimal" ${attr} value="${amtInput(val)}" placeholder="0" ${dis}></td>`;
   const rows = w.cashIn.map((r, i) => {
     const g = r.giverId && state.givers[r.giverId];
@@ -952,39 +1074,41 @@ function sheetIn(w, locked) {
       ${IN_COLS.map(([k]) => amtCell(`data-in-amt="${r.id}" data-k="${k}"`, `${k}_${r.id}`, r[k])).join("")}
       <td class="w-note"><input id="on_${r.id}" data-in-note="${r.id}" value="${esc(r.otherNote || "")}" placeholder="${r.other ? "What for?" : ""}" list="otherFunds" ${dis}></td>
       <td class="calc w-amt" data-rowtotal="${r.id}">${money(rowTotal(r), false)}</td>
+      ${online ? `<td class="w-short"><input id="rf_${r.id}" data-in-ref="${r.id}" value="${esc(r.ref || "")}" placeholder="Ref #" ${dis}></td>` : ""}
     </tr>`;
   }).join("");
-  const funds = [...new Set(Object.values(state.weeks).flatMap((x) => (x.cashIn || []).map((r) => r.otherNote).filter(Boolean)).concat(["Building Fund", "Missions", "Love Gift", "Thanksgiving", "Pledge"]))];
+  const funds = [...new Set(allDocs().flatMap((x) => (x.cashIn || []).map((r) => r.otherNote).filter(Boolean)).concat(["Building Fund", "Missions", "Love Gift", "Thanksgiving", "Pledge"]))];
   const nn = w.noName, mw = w.midweek;
   return `
-  <details class="panel mid" id="midBox" ${(ui.midOpenFor === w.id ? ui.midOpen : t.midTotal > 0) ? "open" : ""}>
+  ${online ? "" : `<details class="panel mid" id="midBox" ${(ui.midOpenFor === w.id ? ui.midOpen : t.midTotal > 0) ? "open" : ""}>
     <summary><b>Wednesday</b><span class="spacer"></span><span class="num muted" id="mwSum">${t.midTotal ? money(t.midTotal) : "None"}</span></summary>
     <div class="row"><label class="small muted" for="mwDate">Date</label><input type="date" id="mwDate" class="btn small" data-mw="date" value="${esc(mw.date || "")}" ${dis}></div>
     <div class="scroll"><table class="sheet">
       <thead><tr>${MID_COLS.map(([, l]) => `<th>${l}</th>`).join("")}<th>Total</th></tr></thead>
       <tbody><tr>${MID_COLS.map(([k]) => amtCell(`data-mw="${k}"`, "mw_" + k, mw[k])).join("")}<td class="calc w-amt" id="mwTotal">${money(t.midTotal, false)}</td></tr></tbody>
     </table></div>
-  </details>
+  </details>`}
   <b>Sunday</b>
   <datalist id="otherFunds">${funds.map((f) => `<option value="${esc(f)}">`).join("")}</datalist>
   <div class="scroll"><table class="sheet" id="sheetIn">
-    <thead><tr><th class="rn"></th><th class="sticky2">Name</th>${IN_COLS.map(([, l]) => `<th>${l}</th>`).join("")}<th>Others for</th><th>Total</th></tr></thead>
+    <thead><tr><th class="rn"></th><th class="sticky2">Name</th>${IN_COLS.map(([, l]) => `<th>${l}</th>`).join("")}<th>Others for</th><th>Total</th>${online ? "<th>Ref #</th>" : ""}</tr></thead>
     <tbody>${rows}
-      ${locked ? "" : `<tr class="addrow"><td class="rn"></td><td class="sticky2" colspan="1"><button class="btn add" data-action="add-in">+ Add name</button></td><td colspan="7"></td></tr>`}
+      ${locked ? "" : `<tr class="addrow"><td class="rn"></td><td class="sticky2" colspan="1"><button class="btn add" data-action="add-in">+ Add name</button></td><td colspan="${online ? 8 : 7}"></td></tr>`}
       <tr class="special"><td class="rn"></td><td class="sticky2 txt"><b>No Name</b></td>
         ${IN_COLS.map(([k]) => amtCell(`data-nn="${k}"`, "nn_" + k, nn[k])).join("")}
         <td class="w-note"><input id="nn_note" data-nn-note value="${esc(nn.otherNote || "")}" placeholder="${nn.other ? "What for?" : ""}" list="otherFunds" ${dis}></td>
-        <td class="calc" id="nnTotal">${money(t.noNameTotal, false)}</td></tr>
+        <td class="calc" id="nnTotal">${money(t.noNameTotal, false)}</td>${online ? "<td></td>" : ""}</tr>
     </tbody>
     <tfoot><tr><td class="rn"></td><td class="sticky2 txt">Total</td>
       ${IN_COLS.map(([k]) => `<td class="calc" id="tot_${k}">${money(t.sun[k], false)}</td>`).join("")}<td></td>
-      <td class="calc" id="tot_sun">${money(t.sunTotal, false)}</td></tr></tfoot>
+      <td class="calc" id="tot_sun">${money(t.sunTotal, false)}</td>${online ? "<td></td>" : ""}</tr></tfoot>
   </table></div>
-  <div class="grand">Total cash in <b class="num" id="tot_all">${money(t.receipts)}</b></div>`;
+  <div class="grandtotal">Total cash in <b class="num" id="tot_all">${money(t.receipts)}</b></div>`;
 }
 
 function sheetOut(w, locked) {
-  const t = weekTotals(w); const dis = locked ? "disabled" : "";
+  const t = weekTotals(w); const dis = locked ? "disabled" : ""; const online = w.fund !== "cash";
+  const others = FUND_IDS.filter((f) => f !== w.fund);
   const accts = state.settings.accounts || DEFAULT_ACCOUNTS;
   const rows = w.cashOut.map((r, i) => `<tr data-row="${r.id}">
     <td class="rn">${locked ? i + 1 : `<button class="minus" data-del-out="${r.id}" aria-label="Remove row ${i + 1}">−</button>`}</td>
@@ -994,20 +1118,38 @@ function sheetOut(w, locked) {
       <option value="">Choose…</option>${[...new Set([...accts, r.account].filter(Boolean))].map((a) => `<option ${a === r.account ? "selected" : ""}>${esc(a)}</option>`).join("")}</select></td>
     <td class="w-desc"><input id="ds_${r.id}" data-out="${r.id}" data-k="description" value="${esc(r.description || "")}" placeholder="What for?" ${dis}></td>
     <td class="w-note"><input id="rb_${r.id}" data-out="${r.id}" data-k="receivedBy" value="${esc(r.receivedBy || "")}" placeholder="Name" ${dis}></td>
+    ${online ? `<td class="w-short"><input id="orf_${r.id}" data-out="${r.id}" data-k="ref" value="${esc(r.ref || "")}" placeholder="Ref #" ${dis}></td>` : ""}
   </tr>`).join("");
+  const trs = w.transfers.map((x) => `<tr>
+    <td class="rn">${locked ? "" : `<button class="minus" data-del-tr="${x.id}" aria-label="Remove">−</button>`}</td>
+    <td class="sticky2 w-date"><input type="date" data-tr="${x.id}" data-k="date" value="${esc(x.date || "")}" ${dis} aria-label="Date"></td>
+    <td class="w-amt"><input class="amt" inputmode="decimal" data-tr="${x.id}" data-k="amount" value="${amtInput(x.amount)}" placeholder="0" ${dis} aria-label="Amount"></td>
+    <td class="w-acct"><select data-tr="${x.id}" data-k="to" ${dis} aria-label="To">${others.map((f) => `<option value="${f}" ${x.to === f ? "selected" : ""}>To ${esc(fundName(f))}</option>`).join("")}</select></td>
+    <td class="w-desc"><input data-tr="${x.id}" data-k="note" value="${esc(x.note || "")}" placeholder="e.g. Deposit" ${dis} aria-label="Note"></td></tr>`).join("");
+  const incoming = others.flatMap((f) => ((docFor(f, w.id) || {}).transfers || []).filter((x) => x.to === w.fund).map((x) => ({ ...x, from: f })));
   return `
   <div class="scroll"><table class="sheet">
-    <thead><tr><th class="rn"></th><th class="sticky2">Date</th><th>Amount</th><th>Type</th><th>Description</th><th>Received by</th></tr></thead>
+    <thead><tr><th class="rn"></th><th class="sticky2">Date</th><th>Amount</th><th>Type</th><th>Description</th><th>Received by</th>${online ? "<th>Ref #</th>" : ""}</tr></thead>
     <tbody>${rows}
-      ${locked ? "" : `<tr class="addrow"><td class="rn"></td><td class="sticky2"><button class="btn add" data-action="add-out">+ Add expense</button></td><td colspan="4"></td></tr>`}</tbody>
-    <tfoot><tr><td class="rn"></td><td class="sticky2 txt">Total</td><td class="calc" id="tot_out">${money(t.disb, false)}</td><td colspan="3"></td></tr></tfoot>
-  </table></div>`;
+      ${locked ? "" : `<tr class="addrow"><td class="rn"></td><td class="sticky2"><button class="btn add" data-action="add-out">+ Add expense</button></td><td colspan="${online ? 5 : 4}"></td></tr>`}</tbody>
+    <tfoot><tr><td class="rn"></td><td class="sticky2 txt">Total</td><td class="calc" id="tot_out">${money(t.disb, false)}</td><td colspan="${online ? 4 : 3}"></td></tr></tfoot>
+  </table></div>
+  <details class="panel mid" ${w.transfers.length || incoming.length ? "open" : ""}>
+    <summary><b>Move money</b><span class="spacer"></span><span class="num muted">${t.tOut || t.tIn ? `${t.tIn ? "+" + money(t.tIn) : ""} ${t.tOut ? "−" + money(t.tOut) : ""}` : "None"}</span></summary>
+    <div class="small muted">Deposits or withdrawals between funds. Not counted as cash in or out.</div>
+    ${incoming.length ? `<div>${incoming.map((x) => `<div class="row small"><span>From ${esc(fundName(x.from))} · ${esc(fmtDate(x.date || w.id, { month: "short", day: "numeric" }))}${x.note ? " · " + esc(x.note) : ""}</span><span class="spacer"></span><b class="num" style="color:var(--in)">+${money(x.amount || 0)}</b></div>`).join("")}</div>` : ""}
+    ${w.transfers.length || !locked ? `<div class="scroll"><table class="sheet">
+      <thead><tr><th class="rn"></th><th class="sticky2">Date</th><th>Amount</th><th>To</th><th>Note</th></tr></thead>
+      <tbody>${trs}${locked ? "" : `<tr class="addrow"><td class="rn"></td><td class="sticky2"><button class="btn add" data-action="add-tr">+ Move money</button></td><td colspan="3"></td></tr>`}</tbody>
+    </table></div>` : ""}
+  </details>`;
 }
 
 function statementRows(w, t) {
   // [label, amount|null, kind]  kind: sec | item | sub | grand
   const R = [];
-  R.push(["Previous Statement Cash On Hand", t.begin, "sub"]);
+  const f = w.fund || "cash", nm = fundName(f);
+  R.push([f === "all" ? "Previous balance (all funds)" : f === "cash" ? "Previous Statement Cash On Hand" : `Previous balance · ${nm}`, t.begin, "sub"]);
   if (t.midTotal) {
     R.push([`CASH IN · MIDWEEK SERVICE (${fmtDate(w.midweek.date || addDays(w.id, -4), { weekday: "short", month: "short", day: "numeric" })})`, null, "sec"]);
     MID_COLS.forEach(([k, l]) => R.push([l, t.mid[k], "item"]));
@@ -1021,16 +1163,27 @@ function statementRows(w, t) {
   R.push(["Sunday total", t.sunTotal, "sub"]);
   R.push(["Total Cash In", t.receipts, "sub"]);
   R.push(["CASH OUT", null, "sec"]);
-  if (w.cashOut.length) w.cashOut.forEach((r) => R.push([`${r.description || "(no description)"}${r.date ? ` (${fmtDate(r.date, { month: "short", day: "numeric" })})` : ""}${r.receivedBy ? ` · rec'd by ${r.receivedBy}` : ""}`, r.amount || 0, "item"]));
+  if (w.cashOut.length) w.cashOut.forEach((r) => R.push([`${r.description || "(no description)"}${r.date ? ` (${fmtDate(r.date, { month: "short", day: "numeric" })})` : ""}${r.receivedBy ? ` · rec'd by ${r.receivedBy}` : ""}${f === "all" && r._fund && r._fund !== "cash" ? ` · ${fundName(r._fund)}` : ""}`, r.amount || 0, "item"]));
   else R.push(["No cash out this week", 0, "item"]);
   R.push(["Total Cash Out", t.disb, "sub"]);
   R.push(["Total Cash In − Total Cash Out", t.receipts - t.disb, "sub"]);
-  R.push(["CASH ON HAND", t.end, "grand"]);
+  if (t.tIn) R.push(["Received from other fund", t.tIn, "item"]);
+  if (t.tOut) R.push(["Moved to other fund", -t.tOut, "item"]);
+  if (f === "all") {
+    R.push(["FUNDS", null, "sec"]);
+    fundBalances(w.id).forEach((b) => R.push([`${b.name}${b.holder ? ` (${b.holder})` : ""}`, b.end, "item"]));
+    R.push(["TOTAL FUNDS", t.end, "grand"]);
+  } else R.push([f === "cash" ? "CASH ON HAND" : `BALANCE · ${nm.toUpperCase()}`, t.end, "grand"]);
   return R;
 }
 
+/** The combined report for a Sunday: every fund together, read-only. */
+function sheetSummaryAll(id) { return sheetSummary(consolidated(id), true); }
+
 function sheetSummary(w, locked) {
-  const t = weekTotals(w); const checks = weekChecks(w); const dis = locked ? "disabled" : "";
+  const all = w.fund === "all";
+  const t = weekTotals(w); const checks = all ? FUND_IDS.flatMap((f) => { const d = docFor(f, w.id); return d ? weekChecks(d).map((c) => `${fundName(f)}: ${c}`) : []; }) : weekChecks(w);
+  const dis = locked ? "disabled" : "";
   const R = statementRows(w, t);
   const stRows = R.map(([l, a, k]) => k === "sec" ? `<tr class="sec"><td colspan="2">${esc(l)}</td></tr>`
     : `<tr class="${k === "item" ? "" : k}${a < 0 ? " neg" : ""}"><td class="${k === "item" ? "ind" : ""}">${esc(l)}</td><td class="a">${money(a)}</td></tr>`).join("");
@@ -1042,7 +1195,8 @@ function sheetSummary(w, locked) {
   <div class="statement" id="statement">
     <div class="st-head">
       <div class="church">${esc(state.settings.churchName || "Church Name")}</div>
-      <div class="doc">Statement of Account</div>
+      <div class="doc">Statement of Account${all ? " · All funds" : ` · ${esc(fundName(w.fund))}`}</div>
+      ${!all && fundCfg(w.fund).holder ? `<div class="small">Held by ${esc(fundCfg(w.fund).holder)}</div>` : ""}
       <div class="small">Sunday Service, ${esc(fmtDate(w.id, { month: "long", day: "numeric", year: "numeric" }))} · Week ${isoWeekNo(w.id)} (${periodLabel(w.id)})</div>
     </div>
     <div class="st-scroll"><table class="st">${stRows}</table></div>
@@ -1057,9 +1211,14 @@ function sheetSummary(w, locked) {
       </div>
     </div>
 
+    ${all ? `<div class="panel"><span class="label">Signatures per fund</span>
+      <table class="st small"><tr class="sec"><td>Fund</td><td>Counted</td><td>Verified</td><td>Noted</td></tr>
+      ${w._docs.map((d) => `<tr><td><b>${esc(fundName(d.fund))}</b></td><td>${esc(d.preparedBy || "–")}</td><td>${esc(d.countedBy || "–")}</td><td>${esc(d.approvedBy || "–")}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">No reports yet.</td></tr>`}</table></div>
+    </div>
+  <div class="row"><button class="btn primary" data-action="xlsx">Download</button></div>` : `
     <div class="panel"><span class="label">Notes & signatures</span>
       <div class="grid2">
-        <div class="field"><label class="small" for="beginOv">Previous Statement Cash On Hand ${w.beginOverride == null ? "(carried from the previous report)" : "(entered manually)"}</label>
+        <div class="field"><label class="small" for="beginOv">${w.fund === "cash" ? "Previous Statement Cash On Hand" : `Starting balance · ${esc(fundName(w.fund))}`} ${w.beginOverride == null ? "(carried from the previous report)" : "(entered manually)"}</label>
           <input id="beginOv" inputmode="decimal" data-begin value="${w.beginOverride == null ? "" : amtInput(w.beginOverride)}" placeholder="${amtInput(t.begin) || "0.00"} (auto)" ${dis}></div>
         <div class="field"><label class="small" for="wnotes">Remarks</label><input id="wnotes" data-wk="notes" value="${esc(w.notes || "")}" placeholder="e.g. Special offering for typhoon relief" ${dis}></div>
       </div>
@@ -1076,8 +1235,8 @@ function sheetSummary(w, locked) {
     </div>
   </div>
   <div class="row"><button class="btn primary" data-action="xlsx">Download</button>
-    ${locked ? `<button class="btn" data-action="reopen">Reopen to edit</button>` : `<button class="btn" data-action="submit">Submit report</button>`}
-    <span class="spacer"></span>${locked ? "" : `<button class="btn danger small" data-action="del-week">Delete this report</button>`}</div>`;
+    ${w.status === "submitted" ? (canEditFund(w.fund) ? `<button class="btn" data-action="reopen">Reopen to edit</button>` : "") : locked ? "" : `<button class="btn" data-action="submit">Submit report</button>`}
+    <span class="spacer"></span>${locked ? "" : `<button class="btn danger small" data-action="del-week">Delete this report</button>`}</div>`}`;
 }
 
 function viewGivers() {
@@ -1092,7 +1251,7 @@ function viewGivers() {
   <section class="row"><div style="flex:1 1 240px"><h1>Givers</h1><div class="small muted">${Object.keys(state.givers).length} names · totals for ${yr}</div></div>
     <button class="btn small" data-action="add-giver">+ Add giver</button>
     <button class="btn small" data-action="import">Import</button>
-    <button class="btn small" data-action="export-givers">Export CSV</button></section>
+    <button class="btn small primary" data-action="givers-dl">Download</button></section>
   ${dups.length ? `<section class="panel"><div><h3>Same person?</h3></div>
     <div>${dups.map((d) => `<div class="dup"><div><b>${esc(d.a.name)}</b> <span class="muted">and</span> <b>${esc(d.b.name)}</b> <span class="small muted">${Math.round(d.score * 100)}% alike</span></div>
       <div class="row"><button class="btn small" data-merge-pair="${d.a.id},${d.b.id}">Merge</button><button class="btn small ghost" data-not-dup="${d.a.id},${d.b.id}">Different people</button></div></div>`).join("")}</div></section>` : ""}
@@ -1109,7 +1268,7 @@ function viewGivers() {
 }
 function giverTotals() {
   const yr = String(new Date().getFullYear()); const out = {};
-  for (const w of Object.values(state.weeks)) for (const r of w.cashIn) if (r.giverId) {
+  for (const w of allDocs()) for (const r of w.cashIn) if (r.giverId) {
     const o = (out[r.giverId] = out[r.giverId] || { y: 0, n: 0, all: 0 }); const v = rowTotal(r);
     o.all += v; if (w.id.startsWith(yr)) { o.y += v; if (v) o.n++; }
   }
@@ -1125,12 +1284,16 @@ function viewSettings() {
       <div class="field"><label class="small" for="setName">Church name</label><input id="setName" data-set="churchName" value="${esc(s.churchName)}" placeholder="e.g. Grace Christian Fellowship"></div>
       <div class="field"><label class="small" for="setCur">Currency symbol</label><input id="setCur" data-set="currency" value="${esc(s.currency)}"></div>
     </div>
-    <div class="grid2">
-      <div class="field"><label class="small" for="setT">Counted (usual name)</label><input id="setT" data-set="treasurer" value="${esc(s.treasurer)}"></div>
-      <div class="field"><label class="small" for="setC">Verified (usual name)</label><input id="setC" data-set="counter" value="${esc(s.counter)}"></div>
-      <div class="field"><label class="small" for="setP">Noted (usual name)</label><input id="setP" data-set="pastor" value="${esc(s.pastor)}"></div>
-    </div>
     <div class="field"><label class="small" for="setA">Disbursement accounts (one per line)</label><textarea id="setA" data-set="accounts" rows="9">${esc((s.accounts || []).join("\n"))}</textarea></div>
+  </section>
+  <section class="panel"><h3>Funds</h3>
+    ${FUND_IDS.map((f) => { const c = fundCfg(f); const dis = myRole() === "all" ? "" : "disabled"; return `<div class="fund-box">
+      <div class="grid2"><div class="field"><label class="small" for="fn_${f}">Fund name</label><input id="fn_${f}" data-fund="${f}" data-fk="name" value="${esc(c.name)}" ${dis}></div>
+        <div class="field"><label class="small" for="fh_${f}">Held by</label><input id="fh_${f}" data-fund="${f}" data-fk="holder" value="${esc(c.holder)}" placeholder="Name" ${dis}></div></div>
+      <div class="grid3"><div class="field"><label class="small" for="fc_${f}">Counted</label><input id="fc_${f}" data-fund="${f}" data-fk="counted" value="${esc(c.counted)}" ${dis}></div>
+        <div class="field"><label class="small" for="fv_${f}">Verified</label><input id="fv_${f}" data-fund="${f}" data-fk="verified" value="${esc(c.verified)}" ${dis}></div>
+        <div class="field"><label class="small" for="fo_${f}">Noted</label><input id="fo_${f}" data-fund="${f}" data-fk="noted" value="${esc(c.noted)}" ${dis}></div></div></div>`; }).join("")}
+    <div class="small muted">Counted, Verified and Noted fill in new reports of that fund.</div>
   </section>
   <section class="panel"><h3>Google Drive</h3>
     ${ui.hasDrive ? `<div class="small muted">Statements are saved as Excel files: the full-year workbook in this folder, and each week in a “Weekly Statements” folder inside it. ${Fb.on ? "Uses the Google account you signed in with." : "Uses the Google Drive connected to your Claude account."}</div>
@@ -1143,9 +1306,11 @@ function viewSettings() {
   </section>
   ${Fb.on ? `<section class="panel"><h3>Account & members</h3>
     <div class="row small"><span>Signed in as <b>${esc(Fb.user.email)}</b></span><span class="spacer"></span><button class="btn small" data-action="sign-out">Sign out</button></div>
-    <div class="small muted">Only these Google accounts can open the ledger. Only the owner can change the list.</div>
-    <div id="memberList" class="small muted">Loading…</div>
-    <div class="row"><input id="memberAdd" class="btn" style="flex:1;min-width:0;text-align:left" type="email" placeholder="treasurer@gmail.com" autocomplete="off"><button class="btn" data-action="member-add">Add member</button></div>
+    <div class="small muted">${myRole() === "all" ? "You can edit everything. Each member edits only their fund." : myRole() === "none" ? "You can view only. Ask the owner to assign your fund." : `You edit the ${esc(fundName(myRole()))} fund.`}</div>
+    <div id="memberList" class="small">Loading…</div>
+    ${myRole() === "all" ? `<div class="row"><input id="memberAdd" class="btn" style="flex:1 1 180px;min-width:0;text-align:left" type="email" placeholder="email@gmail.com" autocomplete="off">
+      <select id="memberFund" class="btn" aria-label="Fund">${FUND_IDS.map((f) => `<option value="${f}">${esc(fundName(f))}</option>`).join("")}<option value="">View only</option></select>
+      <button class="btn" data-action="member-add">Add</button></div>` : ""}
   </section>` : ""}
   <section class="panel"><h3>Import your Excel statements</h3>
     <div class="small muted">Upload the “Statements of Accounts per Service” workbook (one tab per service). Every tab becomes a weekly report, and the names become the givers list.</div>
@@ -1200,9 +1365,11 @@ document.addEventListener("click", (e) => {
   const d = b.dataset;
   if (d.view) return go(d.view);
   if (d.go) return go(d.go);
-  if (d.openWeek) return go("report", { weekId: d.openWeek, tab: d.tab || ui.tab || "in" });
+  if (d.openWeek) { if (d.openFund) ui.fund = d.openFund; ui.sumAll = false; return go("report", { weekId: d.openWeek, tab: d.tab || ui.tab || "in" }); }
   if (d.weekNav) return go("report", { weekId: d.weekNav });
+  if (d.fundPick) { if (d.fundPick === "all") ui.sumAll = true; else { ui.fund = d.fundPick; ui.sumAll = false; } return render(); }
   if (d.tabBtn) { ui.tab = d.tabBtn; return render(); }
+  if (d.delTr) return removeRow("transfers", d.delTr);
   if (d.delIn) return removeRow("cashIn", d.delIn);
   if (d.delOut) return removeRow("cashOut", d.delOut);
   if (d.fixName) return fixNameDialog(d.fixName);
@@ -1229,6 +1396,8 @@ function action(a) {
     case "xlsx": return rangeDialog(w && w.id);
     case "xlsx-range": return rangeDialog(ui.view === "report" ? ui.weekId : null);
     case "add-past": return addPastDialog();
+    case "add-tr": { const others = FUND_IDS.filter((f) => f !== w.fund); const x = { id: uid("t"), date: todayISO() <= w.id && todayISO() >= addDays(w.id, -6) ? todayISO() : w.id, amount: 0, to: others[0], note: "" };
+      mutateWeek((w) => w.transfers.push(x)); return; }
     case "toggle-all": ui.showAll = !ui.showAll; return render();
     case "submit": {
       const checks = weekChecks(w);
@@ -1239,6 +1408,7 @@ function action(a) {
     case "add-giver": return giverDialog(null);
     case "import": return importDialog();
     case "export-givers": return exportGivers();
+    case "givers-dl": return giversDialog();
     case "export-all": return rangeDialog(null);
     case "drive-week": return saveWeekToDrive(w);
     case "drive-all": return syncAllToDrive();
@@ -1266,6 +1436,8 @@ document.addEventListener("input", (e) => {
     return openAC(el, r.id);
   }
   if ("inAmt" in d) { const r = w.cashIn.find((x) => x.id === d.inAmt); r[d.k] = Math.max(0, cents(el.value)); Store.saveWeek(w, 500); return refreshInTotals(w, r); }
+  if ("inRef" in d) { const r = w.cashIn.find((x) => x.id === d.inRef); r.ref = el.value; return Store.saveWeek(w, 500); }
+  if ("tr" in d) { const x = w.transfers.find((y) => y.id === d.tr); if (!x) return; x[d.k] = d.k === "amount" ? Math.max(0, cents(el.value)) : el.value; return Store.saveWeek(w, 500); }
   if ("inNote" in d) { const r = w.cashIn.find((x) => x.id === d.inNote); r.otherNote = el.value; return Store.saveWeek(w, 500); }
   if ("nn" in d) { w.noName[d.nn] = Math.max(0, cents(el.value)); Store.saveWeek(w, 500); return refreshInTotals(w); }
   if ("nnNote" in d) { w.noName.otherNote = el.value; return Store.saveWeek(w, 500); }
@@ -1275,6 +1447,10 @@ document.addEventListener("input", (e) => {
   if ("begin" in d) { w.beginOverride = el.value.trim() === "" ? null : cents(el.value); return Store.saveWeek(w, 500); }
   if ("wk" in d) { w[d.wk] = el.value; return Store.saveWeek(w, 500); }
   if ("gq" in d) { ui.giverQuery = el.value; const pos = el.selectionStart; render(); const n = $("#gq"); n.focus(); n.setSelectionRange(pos, pos); return; }
+  if ("fund" in d && "fk" in d) {
+    state.settings.funds = state.settings.funds || {}; state.settings.funds[d.fund] = { ...fundCfg(d.fund), [d.fk]: el.value };
+    clearTimeout(Store.timers._s); Store.timers._s = setTimeout(() => { delete Store.timers._s; Store.saveSettings(); }, 600); return;
+  }
   if ("set" in d) {
     state.settings[d.set] = d.set === "accounts" ? el.value.split("\n").map((s) => s.trim()).filter(Boolean) : el.value;
     clearTimeout(Store.timers._s); Store.timers._s = setTimeout(() => { delete Store.timers._s; Store.saveSettings(); }, 600); setNav(); return;
@@ -1286,9 +1462,10 @@ document.addEventListener("change", (e) => {
   if (el.id === "otherSunday" && el.value) { const id = sundayOf(el.value); weekFor(id); return go("report", { weekId: id, tab: "in" }); }
   if (el.id === "restoreFile" && el.files[0]) return restore(el.files[0]);
   if ("setCheck" in d) { state.settings[d.setCheck] = el.checked; return Store.saveSettings(); }
+  if ("memberRole" in d) return memberChange("role", d.memberRole, el.value);
   if (el.id === "importFile" && el.files[0]) return readImportFile(el.files[0]);
   if (el.id === "stmtFile" && el.files[0]) { const f = el.files[0]; el.value = ""; return readStatementsFile(f); }
-  if ("inAmt" in d || "out" in d || "nn" in d || "mw" in d || "begin" in d) { if (el.tagName === "INPUT" && el.inputMode === "decimal" && el.value) el.value = (cents(el.value) / 100).toFixed(2); }
+  if ("inAmt" in d || "out" in d || "nn" in d || "mw" in d || "begin" in d || "tr" in d) { if (el.tagName === "INPUT" && el.inputMode === "decimal" && el.value) el.value = (cents(el.value) / 100).toFixed(2); }
   if ("begin" in d || ("out" in d && d.k === "account")) { Store.saveWeek(state.weeks[ui.weekId]); }
 });
 document.addEventListener("focusout", (e) => {
@@ -1346,16 +1523,25 @@ function refreshInTotals(w, r) {
 // ---------- members (Firebase) ----------
 async function loadMembers() {
   const el = $("#memberList"); if (!el || !Fb.on) return;
-  try { const m = await Fb.members(); el.innerHTML = m.length ? m.map((e) => `<div class="row"><span>${esc(e)}</span><span class="spacer"></span><button class="btn small ghost" data-member-del="${esc(e)}">Remove</button></div>`).join("") : "Only the owner so far."; }
-  catch { el.textContent = "Could not load the member list."; }
-}
-async function memberChange(kind, email) {
   try {
-    const list = await Fb.members();
-    if (kind === "add") { const v = String($("#memberAdd").value || "").trim().toLowerCase(); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) return toast("Enter a valid email address."); if (!list.includes(v)) list.push(v); await Fb.setMembers(list); $("#memberAdd").value = ""; toast(`Added ${v}.`); }
-    else { await Fb.setMembers(list.filter((x) => x !== email)); toast(`Removed ${email}.`); }
+    const { emails, roles } = await Fb.loadAccess(); const owner = myRole() === "all";
+    const opt = (e) => `<select data-member-role="${esc(e)}" ${owner ? "" : "disabled"} aria-label="Fund for ${esc(e)}">
+      <option value="">View only</option>${FUND_IDS.map((f) => `<option value="${f}" ${roles[e] === f ? "selected" : ""}>${esc(fundName(f))}</option>`).join("")}</select>`;
+    el.innerHTML = emails.length ? emails.map((e) => `<div class="member"><span class="em">${esc(e)}</span>${opt(e)}${owner ? `<button class="btn small ghost" data-member-del="${esc(e)}">Remove</button>` : ""}</div>`).join("") : "Only you so far.";
+  } catch { el.textContent = "Could not load the member list."; }
+}
+async function memberChange(kind, email, role) {
+  try {
+    const { emails, roles } = await Fb.loadAccess(); const list = [...emails], r = { ...roles };
+    if (kind === "add") {
+      const v = String($("#memberAdd").value || "").trim().toLowerCase();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) return toast("Enter a valid email address.");
+      if (!list.includes(v)) list.push(v); const nf = $("#memberFund").value; if (nf) r[v] = nf; else delete r[v];
+      await Fb.setAccess(list, r); $("#memberAdd").value = ""; toast(`Added ${v}.`);
+    } else if (kind === "role") { if (role) r[email] = role; else delete r[email]; await Fb.setAccess(list, r); toast(`${email}: ${role ? fundName(role) : "view only"}`); }
+    else { delete r[email]; await Fb.setAccess(list.filter((x) => x !== email), r); toast(`Removed ${email}.`); }
     loadMembers();
-  } catch (e) { toast(/permission/.test((e && e.code) || "") ? "Only the app owner can change members." : "Could not update members."); }
+  } catch (e) { toast(/permission/.test((e && e.code) || "") ? "Only the app owner can change members." : "Could not update members."); loadMembers(); }
 }
 
 // ---------- dialogs ----------
@@ -1384,7 +1570,7 @@ function removeRow(kind, rowId) {
   const w = state.weeks[ui.weekId]; if (!w) return;
   const i = w[kind].findIndex((r) => r.id === rowId); if (i < 0) return;
   const [row] = w[kind].splice(i, 1); Store.saveWeek(w); render();
-  const label = kind === "cashIn" ? ((row.giverId && state.givers[row.giverId]?.name) || row.name || "Row") : (row.description || "Expense");
+  const label = kind === "cashIn" ? ((row.giverId && state.givers[row.giverId]?.name) || row.name || "Row") : kind === "transfers" ? "money move" : (row.description || "Expense");
   toast(`Removed ${label}`, "Undo", () => { const x = state.weeks[w.id]; if (!x) return; x[kind].splice(Math.min(i, x[kind].length), 0, row); Store.saveWeek(x); render(); });
 }
 function fixNameDialog(rowId) {
@@ -1404,7 +1590,7 @@ function fixNameDialog(rowId) {
 }
 function giverDialog(id) {
   const g = id ? state.givers[id] : { id: null, name: "", aliases: [], contact: "", notes: "" };
-  const hist = id ? Object.values(state.weeks).flatMap((w) => w.cashIn.filter((r) => r.giverId === id).map((r) => ({ w: w.id, r }))).sort((a, b) => b.w.localeCompare(a.w)) : [];
+  const hist = id ? allDocs().flatMap((w) => w.cashIn.filter((r) => r.giverId === id).map((r) => ({ w: w.id, r }))).sort((a, b) => b.w.localeCompare(a.w)) : [];
   const used = hist.length > 0;
   modal(`<h2>${id ? "Edit giver" : "Add giver"}</h2>
     <div class="field"><label class="small" for="gName">Full name</label><input id="gName" value="${esc(g.name)}" placeholder="e.g. Juan Dela Cruz"></div>
@@ -1432,13 +1618,13 @@ function giverDialog(id) {
     id && $("#gDel", m).addEventListener("click", () => {
       closeModal();
       confirmDialog(`Delete ${g.name}?`, used ? "Past entries keep the name as typed, but they will no longer link to this person." : "This name will be removed from the list.", "Delete", () => {
-        for (const w of Object.values(state.weeks)) { let ch = false; for (const r of w.cashIn) if (r.giverId === id) { r.giverId = null; r.name = g.name; ch = true; } if (ch) Store.saveWeek(w); }
+        for (const w of allDocs()) { let ch = false; for (const r of w.cashIn) if (r.giverId === id) { r.giverId = null; r.name = g.name; ch = true; } if (ch) Store.saveWeek(w); }
         Store.deleteGiver(id); ui.selected.delete(id); render();
       }, true);
     });
   });
 }
-function renameInWeeks(id, name) { for (const w of Object.values(state.weeks)) { let ch = false; for (const r of w.cashIn) if (r.giverId === id && r.name !== name) { r.name = name; ch = true; } if (ch) Store.saveWeek(w); } }
+function renameInWeeks(id, name) { for (const w of allDocs()) { let ch = false; for (const r of w.cashIn) if (r.giverId === id && r.name !== name) { r.name = name; ch = true; } if (ch) Store.saveWeek(w); } }
 function mergeDialog(ids) {
   const gs = ids.map((i) => state.givers[i]).filter(Boolean); if (gs.length < 2) return;
   const totals = giverTotals();
@@ -1458,7 +1644,7 @@ function mergeGivers(keepId, otherIds) {
   for (const oid of otherIds) { const o = state.givers[oid]; if (!o) continue; giverNames(o).forEach((n) => aliases.add(n)); if (!keep.contact && o.contact) keep.contact = o.contact; if (o.notes) keep.notes = [keep.notes, o.notes].filter(Boolean).join("; "); }
   keep.aliases = [...aliases].filter((n) => normName(n) !== normName(keep.name));
   Store.saveGiver(keep);
-  for (const w of Object.values(state.weeks)) {
+  for (const w of allDocs()) {
     let ch = false;
     for (const r of w.cashIn) if (otherIds.includes(r.giverId)) { r.giverId = keepId; r.name = keep.name; ch = true; }
     if (ch) Store.saveWeek(w);
@@ -1528,6 +1714,58 @@ function parseCSV(text) {
   if (cur || row.length) { row.push(cur); rows.push(row); }
   return rows.filter((r) => r.some((c) => c.trim()));
 }
+/** Download giving per person for any date range (Excel): totals per giver, plus every entry. */
+function giversDialog() {
+  const t = todayISO(), y = t.slice(0, 4), ids = allWeekIds();
+  const quick = { "This month": [t.slice(0, 8) + "01", t], "This year": [y + "-01-01", t], "Last year": [(+y - 1) + "-01-01", (+y - 1) + "-12-31"], "All": [ids[0] || t, t] };
+  modal(`<h2>Download givers</h2>
+    <div class="row">${Object.keys(quick).map((k) => `<button class="btn small" data-gq-range="${k}">${k}</button>`).join("")}</div>
+    <div class="grid2"><div class="field"><label class="small" for="gvFrom">From</label><input type="date" id="gvFrom" value="${y}-01-01"></div>
+      <div class="field"><label class="small" for="gvTo">To</label><input type="date" id="gvTo" value="${t}"></div></div>
+    <div class="field"><label class="small" for="gvFund">Fund</label><select id="gvFund"><option value="all">All funds</option>${FUND_IDS.map((f) => `<option value="${f}">${esc(fundName(f))}</option>`).join("")}</select></div>
+    <div class="small muted" id="gvInfo"></div>
+    <div class="row"><span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn primary" id="gvGo">Download</button></div>`, (m) => {
+    const info = () => { const r = giversReport($("#gvFrom", m).value, $("#gvTo", m).value, $("#gvFund", m).value);
+      $("#gvInfo", m).textContent = `${r.people.length} giver${r.people.length === 1 ? "" : "s"} · ${r.sundays} Sunday${r.sundays === 1 ? "" : "s"} · ${money(r.total)}`; };
+    ["gvFrom", "gvTo", "gvFund"].forEach((id) => ($("#" + id, m).onchange = info)); info();
+    m.querySelectorAll("[data-gq-range]").forEach((b) => b.addEventListener("click", () => { const [a, z] = quick[b.dataset.gqRange]; $("#gvFrom", m).value = a; $("#gvTo", m).value = z; info(); }));
+    $("#gvGo", m).addEventListener("click", () => { const a = $("#gvFrom", m).value, z = $("#gvTo", m).value, f = $("#gvFund", m).value; closeModal(); exportGiversRange(a, z, f); });
+  }, { focus: false });
+}
+function giversReport(from, to, fund) {
+  if (from > to) [from, to] = [to, from];
+  const funds = fund === "all" ? FUND_IDS : [fund];
+  const per = {}, lines = []; const days = new Set(); let total = 0;
+  for (const f of funds) for (const id of sortedWeekIds(f)) {
+    if (id < from || id > to) continue; const w = docFor(f, id); if (!w || w._draft) continue;
+    const add = (key, name, r, ref) => {
+      const v = rowTotal(r); if (!v) return; days.add(id); total += v;
+      const p = (per[key] = per[key] || { name, cols: {}, total: 0, sundays: new Set() });
+      for (const [k] of IN_COLS) p.cols[k] = (p.cols[k] || 0) + (r[k] || 0); p.total += v; p.sundays.add(id);
+      lines.push({ id, f, name, r, ref: ref || "" });
+    };
+    for (const r of w.cashIn) { const g = r.giverId && state.givers[r.giverId]; add(g ? g.id : "n:" + normName(r.name || "No Name"), g ? g.name : r.name || "No Name", r, r.ref); }
+    add("~noname", "No Name", w.noName);
+  }
+  const people = Object.values(per).sort((a, b) => (a.name === "No Name") - (b.name === "No Name") || a.name.localeCompare(b.name));
+  return { from, to, people, lines: lines.sort((a, b) => a.id.localeCompare(b.id) || a.name.localeCompare(b.name)), sundays: days.size, total };
+}
+function exportGiversRange(from, to, fund) {
+  if (!window.XLSX) return toast("Excel could not load. Check your internet.");
+  const r = giversReport(from, to, fund); if (!r.people.length) return toast("No giving in that range.");
+  const head = ["Name", ...IN_COLS.map(([, l]) => l), "Total", "Sundays"];
+  const A = [[state.settings.churchName || "Church"], [`Givers · ${fundName(fund)} · ${fmtDate(r.from)} to ${fmtDate(r.to)}`], [], head];
+  const tot = {}; r.people.forEach((p) => { A.push([p.name, ...IN_COLS.map(([k]) => fromCents(p.cols[k] || 0)), fromCents(p.total), p.sundays.size]); for (const [k] of IN_COLS) tot[k] = (tot[k] || 0) + (p.cols[k] || 0); });
+  A.push(["Total", ...IN_COLS.map(([k]) => fromCents(tot[k] || 0)), fromCents(r.total), r.sundays]);
+  const ws = XLSX.utils.aoa_to_sheet(A); for (const k in ws) if (k[0] !== "!" && ws[k].t === "n" && !/^H\d/.test(k)) ws[k].z = NUMF;
+  ws["!cols"] = [{ wch: 28 }, ...IN_COLS.map(() => ({ wch: 13 })), { wch: 13 }, { wch: 9 }];
+  const D = [["Sunday", "Fund", "Name", ...IN_COLS.map(([, l]) => l), "Total", "Others for", "Ref #"]];
+  r.lines.forEach((l) => D.push([fmtDate(l.id), fundName(l.f), l.name, ...IN_COLS.map(([k]) => fromCents(l.r[k] || 0)), fromCents(rowTotal(l.r)), l.r.otherNote || "", l.ref]));
+  const ws2 = XLSX.utils.aoa_to_sheet(D); for (const k in ws2) if (k[0] !== "!" && ws2[k].t === "n") ws2[k].z = NUMF;
+  ws2["!cols"] = [{ wch: 14 }, { wch: 10 }, { wch: 28 }, ...IN_COLS.map(() => ({ wch: 12 })), { wch: 12 }, { wch: 16 }, { wch: 14 }];
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Givers"); XLSX.utils.book_append_sheet(wb, ws2, "Details");
+  saveFile(`${fileBase()}-Givers-${r.from}-to-${r.to}.xlsx`, xlsxBlob(wb));
+}
 function exportGivers() {
   const totals = giverTotals(); const yr = new Date().getFullYear();
   const lines = [["Name", "Other spellings", "Contact", "Notes", `Total given ${yr}`, "Total given (all time)"]].concat(
@@ -1550,10 +1788,13 @@ function restore(file) {
   const rd = new FileReader();
   rd.onload = () => {
     try {
-      const d = JSON.parse(rd.result); if (!d || typeof d !== "object" || !d.weeks || !d.givers) throw 0;
-      confirmDialog("Restore this backup?", `It has ${Object.keys(d.givers).length} givers and ${Object.keys(d.weeks).length} weekly reports. Matching records here are replaced.`, "Restore", () => {
-        state.settings = { ...clone(DEFAULT_SETTINGS), ...(d.settings || {}) }; Store.saveSettings();
-        Object.values(d.givers).forEach((g) => Store.saveGiver(g)); Object.values(d.weeks).forEach((w) => Store.saveWeek(w));
+      const d = JSON.parse(rd.result); if (!d || typeof d !== "object" || !(d.weeks || d.funds) || !d.givers) throw 0;
+      const fundsIn = d.funds || { cash: d.weeks };
+      const n = FUND_IDS.reduce((s, f) => s + Object.keys(fundsIn[f] || {}).length, 0);
+      confirmDialog("Restore this backup?", `It has ${Object.keys(d.givers).length} givers and ${n} weekly reports. Matching records here are replaced.`, "Restore", () => {
+        state.settings = mergeSettings(d.settings); Store.saveSettings();
+        Object.values(d.givers).forEach((g) => Store.saveGiver(g));
+        for (const f of FUND_IDS) Object.values(fundsIn[f] || {}).forEach((w) => { w.fund = f; Store.saveWeek(fixWeek(w)); });
         render(); toast("Backup restored.");
       });
     } catch { toast("That file is not a ledger backup."); }
@@ -1562,7 +1803,7 @@ function restore(file) {
 }
 function wipeAll() {
   Object.keys(state.givers).forEach((id) => Store.deleteGiver(id));
-  Object.keys(state.weeks).forEach((id) => Store.deleteWeek(id));
+  for (const f of FUND_IDS) Object.keys(weeksOf(f)).forEach((id) => Store.deleteWeek(id, f));
   state.settings = clone(DEFAULT_SETTINGS); Store.saveSettings(); Store.saveLocal();
   ui.weekId = null; go("home"); toast("All data erased.");
 }
@@ -1581,8 +1822,9 @@ function buildStatementSheet(w) {
   const A = []; const merges = []; const put = (row) => { A.push(row); return A.length; }; // returns 1-based row number
   const merge = (r, c1, c2) => merges.push({ s: { r: r - 1, c: c1 }, e: { r: r - 1, c: c2 } });
   merge(put([S.churchName || "Church", null]), 0, 7);
-  merge(put([null, `Statement of Account · Sunday Service, ${fmtDate(w.id, { month: "long", day: "numeric", year: "numeric" })}`]), 1, 7);
-  const rPrev = put([null, "Previous Statement Cash On Hand", n(t.begin)]);
+  const fd = w.fund || "cash", all = fd === "all";
+  merge(put([null, `Statement of Account · ${all ? "All funds" : fundName(fd)}${!all && fundCfg(fd).holder ? ` (held by ${fundCfg(fd).holder})` : ""} · Sunday Service, ${fmtDate(w.id, { month: "long", day: "numeric", year: "numeric" })}`]), 1, 7);
+  const rPrev = put([null, all ? "Previous balance (all funds)" : fd === "cash" ? "Previous Statement Cash On Hand" : `Previous balance · ${fundName(fd)}`, n(t.begin)]);
   put([]);
   // Midweek
   put([null, fmtDate(w.midweek.date || addDays(w.id, -4)), "Wednesday"]);
@@ -1606,16 +1848,24 @@ function buildStatementSheet(w) {
   put([null, "CASH OUT"]);
   put([null, "Description", "Date", "Voucher No.", "Account", "Received By", null, "Amount"]);
   const o0 = A.length + 1;
-  w.cashOut.forEach((r) => put([null, r.description || "", r.date ? fmtDate(r.date) : null, r.voucher || null, r.account || null, r.receivedBy || null, null, n(r.amount || 0)]));
+  w.cashOut.forEach((r) => put([null, (r.description || "") + (all && r._fund && r._fund !== "cash" ? ` (${fundName(r._fund)})` : ""), r.date ? fmtDate(r.date) : null, r.ref || r.voucher || null, r.account || null, r.receivedBy || null, null, n(r.amount || 0)]));
   const rOut = put([null, "Total", null, null, null, null, null, w.cashOut.length ? f(`SUM(H${o0}:H${A.length})`, t.disb) : n(0)]);
   put([]);
   const rDiff = put([null, "Total Cash In - Total Cash Out", null, null, null, null, null, f(`H${rMid}+H${rSunTot}-H${rOut}`, t.receipts - t.disb)]);
   put([]);
-  put([null, "Cash On Hand", f(`C${rPrev}+H${rDiff}`, t.end)]);
+  let endF = `C${rPrev}+H${rDiff}`;
+  if (t.tIn) { const r = put([null, "Received from other fund", null, null, null, null, null, n(t.tIn)]); endF += `+H${r}`; }
+  if (t.tOut) { const r = put([null, "Moved to other fund", null, null, null, null, null, n(t.tOut)]); endF += `-H${r}`; }
+  if (all) {
+    put([null, "FUNDS"]);
+    fundBalances(w.id).forEach((b) => put([null, `${b.name}${b.holder ? ` (${b.holder})` : ""}`, n(b.end)]));
+  }
+  put([null, all ? "Total Funds" : fd === "cash" ? "Cash On Hand" : `Balance · ${fundName(fd)}`, f(endF, t.end)]);
   put([]);
   if (w.notes) { put([null, "Remarks: " + w.notes]); put([]); }
   put([null, "Counted:", null, "Verified:", null, null, "Noted:"]);
-  put([null, w.preparedBy || "____________________", null, w.countedBy || "____________________", null, null, w.approvedBy || "____________________"]);
+  if (all) (w._docs || []).forEach((d) => put([`${fundName(d.fund)}`, d.preparedBy || "______________", null, d.countedBy || "______________", null, null, d.approvedBy || "______________"]));
+  else put([null, w.preparedBy || "____________________", null, w.countedBy || "____________________", null, null, w.approvedBy || "____________________"]);
   const ws = XLSX.utils.aoa_to_sheet(A);
   ws["!cols"] = [{ wch: 5 }, { wch: 34 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 16 }, { wch: 12 }, { wch: 14 }, { wch: 18 }];
   ws["!merges"] = merges;
@@ -1627,7 +1877,7 @@ function exportXlsx(w) {
   if (!window.XLSX) return toast("The Excel library did not load. Check your internet connection and try again.");
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, buildStatementSheet(w), sheetTabName(w.id, new Set()));
-  saveFile(`${fileBase()}-Statement-${w.id}.xlsx`, xlsxBlob(wb));
+  saveFile(`${fileBase()}-${w.fund === "all" ? "All-Funds" : fundName(w.fund).replace(/[^a-z0-9]+/gi, "-")}-Statement-${w.id}.xlsx`, xlsxBlob(wb));
 }
 function exportAllXlsx() {
   if (!window.XLSX) return toast("The Excel library did not load. Check your internet connection and try again.");
@@ -1694,17 +1944,17 @@ async function ensureWeeklyFolder(mcp) {
   return f.id;
 }
 const weekHash = (w) => { const c = { ...w }; ["driveFileId", "driveAt", "driveHash", "updatedAt"].forEach((k) => delete c[k]); const s = JSON.stringify(c); let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return String(h); };
-const weekFileName = (w) => `Statement ${w.id} (${fmtDate(w.id)}).xlsx`;
+const weekFileName = (w) => `${fundName(w.fund)} Statement ${w.id} (${fmtDate(w.id)}).xlsx`;
 function weekBlob(w) { const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, buildStatementSheet(w), sheetTabName(w.id, new Set())); return xlsxBlob(wb); }
 function allBlob() {
-  const ids = sortedWeekIds().filter((id) => { const w = state.weeks[id], t = weekTotals(w); return w.status === "submitted" || t.receipts || t.disb; });
+  const ids = allWeekIds().filter((id) => { const w = consolidated(id), t = weekTotals(w); return w._docs.some((d) => d.status === "submitted") || t.receipts || t.disb; });
   const wb = XLSX.utils.book_new(); const used = new Set();
-  const head = ["Sunday", "Midweek", ...IN_COLS.map(([, l]) => l), "Total Cash In", "Total Cash Out", "Cash On Hand", "Status"];
+  const head = ["Sunday", "Midweek", ...IN_COLS.map(([, l]) => l), "Total Cash In", "Total Cash Out", "Total Funds", "Status"];
   const rows = [[state.settings.churchName || "Statements of Accounts per Service"], ["Summary of Statements"], [], head];
-  ids.forEach((id) => { const w = state.weeks[id], t = weekTotals(w); rows.push([fmtDate(id), fromCents(t.midTotal), ...IN_COLS.map(([k]) => fromCents(t.sun[k])), fromCents(t.receipts), fromCents(t.disb), fromCents(t.end), weekStatus(w).text]); });
+  ids.forEach((id) => { const w = consolidated(id), t = weekTotals(w); rows.push([fmtDate(id), fromCents(t.midTotal), ...IN_COLS.map(([k]) => fromCents(t.sun[k])), fromCents(t.receipts), fromCents(t.disb), fromCents(t.end), weekStatus(w).text]); });
   const ws0 = XLSX.utils.aoa_to_sheet(rows); for (const k in ws0) if (k[0] !== "!" && ws0[k].t === "n") ws0[k].z = NUMF; ws0["!cols"] = head.map(() => ({ wch: 15 }));
   XLSX.utils.book_append_sheet(wb, ws0, "Summary");
-  ids.slice().reverse().forEach((id) => XLSX.utils.book_append_sheet(wb, buildStatementSheet(state.weeks[id]), sheetTabName(id, used)));
+  ids.slice().reverse().forEach((id) => XLSX.utils.book_append_sheet(wb, buildStatementSheet(consolidated(id)), sheetTabName(id, used)));
   return xlsxBlob(wb);
 }
 let driveBusy = false;
@@ -1731,7 +1981,7 @@ async function uploadAllNow(mcp) {
 }
 const saveWeekToDrive = (w) => driveRun("Uploading to Google Drive", async (mcp) => { await uploadWeekNow(mcp, w); await uploadAllNow(mcp); return `Saved ${weekFileName(w)} to Google Drive.`; });
 const syncAllToDrive = () => driveRun("Uploading to Google Drive", async (mcp) => {
-  const todo = sortedWeekIds().map((id) => state.weeks[id]).filter((w) => w.status === "submitted" && (!w.driveFileId || w.driveHash !== weekHash(w)));
+  const todo = FUND_IDS.filter(canEditFund).flatMap((f) => sortedWeekIds(f).map((id) => docFor(f, id))).filter((w) => w.status === "submitted" && (!w.driveFileId || w.driveHash !== weekHash(w)));
   let i = 0;
   for (const w of todo) { setDriveStatus(`Uploading ${++i} of ${todo.length + 1}…`); await uploadWeekNow(mcp, w); }
   setDriveStatus(`Uploading ${todo.length + 1} of ${todo.length + 1}…`); await uploadAllNow(mcp);
@@ -1739,7 +1989,7 @@ const syncAllToDrive = () => driveRun("Uploading to Google Drive", async (mcp) =
 });
 
 // ---------- standalone copy of the app with all data built in ----------
-const dataSnapshot = () => ({ settings: state.settings, givers: state.givers, weeks: state.weeks, exportedAt: new Date().toISOString() });
+const dataSnapshot = () => ({ settings: state.settings, givers: state.givers, funds: state.funds, exportedAt: new Date().toISOString() });
 async function buildAppCopy() {
   const res = await fetch("standalone.html", { cache: "no-store" });
   if (!res.ok) throw { code: "copy_unavailable" };
@@ -1901,7 +2151,7 @@ function statementsImportDialog(wb, fileName) {
   try { parsed = parseStatements(wb); } catch (e) { return toast("Could not read that workbook."); }
   const ids = Object.keys(parsed.weeks).sort(); if (!ids.length) return toast("No statements found in that file.");
   const groups = groupNames(parsed.names);
-  const replacing = ids.filter((id) => state.weeks[id]).length;
+  const replacing = ids.filter((id) => docFor("cash", id)).length;
   const cohs = ids.map((id) => parsed.weeks[id]._coh);
   const merged = groups.filter((g) => g.aliases.length);
   modal(`<h2>Import ${esc(fileName)}</h2>
@@ -1914,7 +2164,7 @@ function statementsImportDialog(wb, fileName) {
     $("#stImp", m).addEventListener("click", () => {
       const res = applyStatementsImport(parsed);
       // check Cash On Hand against the workbook
-      let off = 0; ids.forEach((id, i) => { if (cohs[i] != null && Math.abs(weekTotals(state.weeks[id]).end - Math.round(cohs[i] * 100)) > 1) off++; });
+      let off = 0; ids.forEach((id, i) => { if (cohs[i] != null && Math.abs(weekTotals(docFor("cash", id)).end - Math.round(cohs[i] * 100)) > 1) off++; });
       closeModal(); go("home");
       toast(`Imported ${ids.length} statements and ${res.added} new givers.${off ? ` ${off} Cash On Hand figure(s) differ from the workbook.` : " Cash On Hand matches the workbook."}`);
     });
@@ -1960,6 +2210,7 @@ function loadSample() {
 // ---------- boot ----------
 (async function boot() {
   await Store.init();
+  if (FUND_IDS.includes(myRole())) ui.fund = myRole();
   getMcp().then((m) => { ui.hasDrive = !!m; if (m) requestRender(); });
   const hash = (location.hash || "").slice(1);
   if (["home", "report", "givers", "settings"].includes(hash)) ui.view = hash;
