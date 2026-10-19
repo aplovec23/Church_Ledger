@@ -875,7 +875,7 @@ async function statementImage(w) {
     y += 30;
   }
   // signatures
-  const sig = [["Prepared by", w.preparedBy], ["Counted / Verified by", w.countedBy], ["Noted / Approved by", w.approvedBy]];
+  const sig = [["Counted", w.preparedBy], ["Verified", w.countedBy], ["Noted", w.approvedBy]];
   const sw = (IW - 40) / 3;
   sig.forEach(([l, v], i) => { const x = P + i * (sw + 20); y; g.fillStyle = ink; g.fillRect(x, y + 70, sw, 2);
     text(v || "", x + sw / 2, y + 60, `600 22px ${sans}`, ink, "center", sw); text(l, x + sw / 2, y + 100, `400 18px ${sans}`, muted, "center", sw); });
@@ -1064,15 +1064,15 @@ function sheetSummary(w, locked) {
         <div class="field"><label class="small" for="wnotes">Remarks</label><input id="wnotes" data-wk="notes" value="${esc(w.notes || "")}" placeholder="e.g. Special offering for typhoon relief" ${dis}></div>
       </div>
       <div class="grid2">
-        <div class="field"><label class="small" for="sPrep">Prepared by (Treasurer)</label><input id="sPrep" data-wk="preparedBy" value="${esc(w.preparedBy || "")}" ${dis}></div>
-        <div class="field"><label class="small" for="sCount">Counted / Verified by</label><input id="sCount" data-wk="countedBy" value="${esc(w.countedBy || "")}" ${dis}></div>
-        <div class="field"><label class="small" for="sAppr">Noted / Approved by (Pastor)</label><input id="sAppr" data-wk="approvedBy" value="${esc(w.approvedBy || "")}" ${dis}></div>
+        <div class="field"><label class="small" for="sPrep">Counted</label><input id="sPrep" data-wk="preparedBy" value="${esc(w.preparedBy || "")}" ${dis}></div>
+        <div class="field"><label class="small" for="sCount">Verified</label><input id="sCount" data-wk="countedBy" value="${esc(w.countedBy || "")}" ${dis}></div>
+        <div class="field"><label class="small" for="sAppr">Noted</label><input id="sAppr" data-wk="approvedBy" value="${esc(w.approvedBy || "")}" ${dis}></div>
       </div>
     </div>
     <div class="sign">
-      <div><span class="line">${esc(w.preparedBy || "")}</span><span>Prepared by · Treasurer</span></div>
-      <div><span class="line">${esc(w.countedBy || "")}</span><span>Counted / Verified by</span></div>
-      <div><span class="line">${esc(w.approvedBy || "")}</span><span>Noted / Approved by · Pastor</span></div>
+      <div><span class="line">${esc(w.preparedBy || "")}</span><span>Counted</span></div>
+      <div><span class="line">${esc(w.countedBy || "")}</span><span>Verified</span></div>
+      <div><span class="line">${esc(w.approvedBy || "")}</span><span>Noted</span></div>
     </div>
   </div>
   <div class="row"><button class="btn primary" data-action="xlsx">Download</button>
@@ -1126,9 +1126,9 @@ function viewSettings() {
       <div class="field"><label class="small" for="setCur">Currency symbol</label><input id="setCur" data-set="currency" value="${esc(s.currency)}"></div>
     </div>
     <div class="grid2">
-      <div class="field"><label class="small" for="setT">Treasurer (Prepared by)</label><input id="setT" data-set="treasurer" value="${esc(s.treasurer)}"></div>
-      <div class="field"><label class="small" for="setC">Counter / Auditor (Verified by)</label><input id="setC" data-set="counter" value="${esc(s.counter)}"></div>
-      <div class="field"><label class="small" for="setP">Pastor (Approved by)</label><input id="setP" data-set="pastor" value="${esc(s.pastor)}"></div>
+      <div class="field"><label class="small" for="setT">Counted (usual name)</label><input id="setT" data-set="treasurer" value="${esc(s.treasurer)}"></div>
+      <div class="field"><label class="small" for="setC">Verified (usual name)</label><input id="setC" data-set="counter" value="${esc(s.counter)}"></div>
+      <div class="field"><label class="small" for="setP">Noted (usual name)</label><input id="setP" data-set="pastor" value="${esc(s.pastor)}"></div>
     </div>
     <div class="field"><label class="small" for="setA">Disbursement accounts (one per line)</label><textarea id="setA" data-set="accounts" rows="9">${esc((s.accounts || []).join("\n"))}</textarea></div>
   </section>
@@ -1614,9 +1614,8 @@ function buildStatementSheet(w) {
   put([null, "Cash On Hand", f(`C${rPrev}+H${rDiff}`, t.end)]);
   put([]);
   if (w.notes) { put([null, "Remarks: " + w.notes]); put([]); }
-  put([null, "Prepared by:", null, "Counted / Verified by:", null, null, "Noted / Approved by:"]);
+  put([null, "Counted:", null, "Verified:", null, null, "Noted:"]);
   put([null, w.preparedBy || "____________________", null, w.countedBy || "____________________", null, null, w.approvedBy || "____________________"]);
-  put([null, "Treasurer", null, null, null, null, "Pastor"]);
   const ws = XLSX.utils.aoa_to_sheet(A);
   ws["!cols"] = [{ wch: 5 }, { wch: 34 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 16 }, { wch: 12 }, { wch: 14 }, { wch: 18 }];
   ws["!merges"] = merges;
