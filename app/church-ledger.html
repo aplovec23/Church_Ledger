@@ -145,6 +145,10 @@ main > *, .sheet-box > *, .statement > * { min-width: 0; }
 .an-funds { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
 .an-fund { background: var(--sheet); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: grid; gap: 4px; min-width: 0; }
 .an-fund .row { justify-content: space-between; }
+.an-chart-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin-bottom: 6px; }
+.an-chart-head h3 { margin: 0; flex: 1 1 160px; }
+.an-type { display: inline-flex; gap: 4px; }
+.an-type .btn.on { background: var(--ink); color: var(--paper); border-color: var(--ink); }
 .seg4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .seg4 .btn { padding-left: 4px; padding-right: 4px; min-width: 0; }
 .an-ctl { display: grid; gap: 10px; }
@@ -315,7 +319,7 @@ textarea { resize: vertical; }
     <nav class="nav" id="nav" aria-label="Main">
       <button data-view="home">Home</button>
       <button data-view="report">Report</button>
-      <button data-view="analysis">Funds</button>
+      <button data-view="analysis">Analysis</button>
       <button data-view="givers">Givers</button>
       <button data-view="settings">Settings</button>
     </nav>
@@ -412,7 +416,7 @@ function fundIds() {
 function fundCfg(f) { const d = DEFAULT_SETTINGS.funds[f] || { name: f }; return { ...d, ...((state.settings.funds || {})[f] || {}) }; }
 const fundName = (f) => (f === "all" ? "All funds" : fundCfg(f).name || f);
 const fundLabel = (f) => { const c = fundCfg(f); return c.holder ? `${c.name} · ${c.holder}` : c.name; };
-const curFund = () => (fundIds().includes(ui.fund) ? ui.fund : "cash");
+const curFund = () => { const v = typeof visibleFunds === "function" ? visibleFunds() : fundIds(); return v.includes(ui.fund) ? ui.fund : v[0] || "cash"; };
 /** What this person may edit: "all", a fund id, or "none". Without Firebase everyone edits everything. */
 /** This person's permissions: ["admin"], ["view"], or the funds they enter (e.g. ["cash"]). Without Firebase: admin. */
 const myPerms = () => (typeof Fb !== "undefined" && Fb.on ? Fb.perms : ["admin"]);
@@ -420,7 +424,12 @@ const isAdmin = () => myPerms().includes("admin");
 const canEditFund = (f) => isAdmin() || myPerms().includes(f);
 const canEditAny = () => isAdmin() || myPerms().some((p) => fundIds().includes(p));
 /** Old member lists stored one fund as text; new ones store a list. */
-const canSeeFunds = () => isAdmin() || myPerms().includes("view");
+/** Admins and view-only members see every fund; everyone else sees only the funds they enter. */
+const seeAllFunds = () => isAdmin() || myPerms().includes("view");
+const visibleFunds = () => (seeAllFunds() ? fundIds() : fundIds().filter(canEditFund));
+const canSeeFunds = () => visibleFunds().length > 0;
+/** "all" for people who see every fund, else the funds they enter (the Home and list totals). */
+const myScope = () => (seeAllFunds() ? fundIds() : visibleFunds());
 const normPerms = (r) => (Array.isArray(r) ? r : r === "all" ? ["admin"] : r ? [r] : []);
 function permsLabel(perms) {
   if (perms.includes("admin")) return "Admin";
@@ -818,16 +827,16 @@ function fundBegin(f, id) {
   const p = docFor(f, prevId); return weekTotals(p).end;
 }
 /** All funds combined for one Sunday (read-only). Moves between funds cancel out. */
-function consolidated(id) {
-  const docs = fundIds().map((f) => docFor(f, id)).filter(Boolean).map(fixWeek);
+function consolidated(id, funds = fundIds()) {
+  const docs = funds.map((f) => docFor(f, id)).filter(Boolean).map(fixWeek);
   const tag = (rows, f) => rows.map((r) => ({ ...r, _fund: f }));
   const noName = {}; for (const d of docs) for (const [k] of IN_COLS) if (d.noName[k]) noName[k] = (noName[k] || 0) + d.noName[k];
   noName.otherNote = docs.map((d) => d.noName.otherNote).filter(Boolean).join(", ");
   const m = fixWeek({ id, fund: "all", status: docs.length && docs.every((d) => d.status === "submitted") ? "submitted" : "open",
     cashIn: docs.flatMap((d) => tag(d.cashIn, d.fund)), cashOut: docs.flatMap((d) => tag(d.cashOut, d.fund)), noName,
-    midweek: (docFor("cash", id) || {}).midweek || { date: addDays(id, -4) }, transfers: [], count: {},
+    midweek: (funds.includes("cash") && docFor("cash", id) || {}).midweek || { date: addDays(id, -4) }, transfers: [], count: {},
     notes: docs.map((d) => d.notes).filter(Boolean).join(" · ") });
-  m._begin = fundIds().reduce((s, f) => s + fundBegin(f, id), 0);
+  m._begin = funds.reduce((s, f) => s + fundBegin(f, id), 0);
   m._docs = docs;
   return m;
 }
@@ -898,16 +907,17 @@ function ensureCurrentWeek() {
 
 function viewHome() {
   const cur = ensureCurrentWeek();
-  const w = consolidated(cur), t = weekTotals(w), st = weekStatus(w);
+  const scope = myScope(), one = scope.length === 1 ? scope[0] : null;
+  const w = one ? reportFor(one, cur) : consolidated(cur, scope), t = weekTotals(w), st = weekStatus(w);
   const myF = fundIds().find(canEditFund) || curFund();
-  const bal = fundBalances(cur);
+  const bal = fundBalances(cur).filter((b) => scope.includes(b.f));
   const editable = fundIds().filter(canEditFund);
   const prevOpen = editable.flatMap((f) => sortedWeekIds(f).filter((id) => id < cur && docFor(f, id).status !== "submitted" && !docFor(f, id)._draft).map((id) => ({ id, f })));
   const needsName = !state.settings.churchName;
   const noGivers = !Object.keys(state.givers).length;
-  const allIds = [...new Set([cur, ...allWeekIds()])].sort().reverse().filter((id) => id === cur || fundIds().some((f) => docFor(f, id) && !docFor(f, id)._draft));
+  const allIds = [...new Set([cur, ...allWeekIds()])].sort().reverse().filter((id) => id === cur || scope.some((f) => docFor(f, id) && !docFor(f, id)._draft));
   const list = (ui.showAll ? allIds : allIds.slice(0, 6)).map((id) => {
-    const x = consolidated(id), xt = weekTotals(x), xs = weekStatus(x);
+    const x = one ? reportFor(one, id) : consolidated(id, scope), xt = weekTotals(x), xs = weekStatus(x);
     return `<button class="week-item" data-open-week="${id}">
       <div><div class="wk-date">${esc(fmtDate(id, { weekday: "short", month: "short", day: "numeric", year: "numeric" }))}</div>
         <div class="row" style="gap:6px"><span class="pill ${xs.key}">${xs.text}</span>${x.driveFileId ? `<span class="pill done">In Drive</span>` : ""}</div></div>
@@ -926,7 +936,7 @@ function viewHome() {
       <div class="kpi"><span class="label">Last week</span><span class="v">${money(t.begin)}</span></div>
       <div class="kpi in"><span class="label">Cash in</span><span class="v">${money(t.receipts)}</span></div>
       <div class="kpi out"><span class="label">Cash out</span><span class="v">${money(t.disb)}</span></div>
-      <div class="kpi"><span class="label">Total funds</span><span class="v">${money(t.end)}</span></div>
+      <div class="kpi"><span class="label">${one ? `${esc(fundName(one))} balance` : seeAllFunds() ? "Total funds" : "Your funds"}</span><span class="v">${money(t.end)}</span></div>
     </div>
     <div class="funds-line">${bal.map((b) => `<span><b>${esc(b.name)}</b>${b.holder ? ` <span class="muted">(${esc(b.holder)})</span>` : ""} <span class="num">${money(b.end)}</span></span>`).join("")}</div>
     <div class="row big-actions"><button class="btn primary" data-open-week="${cur}" data-open-fund="${myF}" data-tab="in">Cash In</button>
@@ -958,7 +968,7 @@ function addPastDialog() {
 
 /** Download Excel for a range of Sundays. */
 function rangeDialog(defaultId) {
-  const ids = [...new Set([...allWeekIds().filter((id) => fundIds().some((f) => docFor(f, id) && !docFor(f, id)._draft)), ...(defaultId ? [defaultId] : [])])].sort();
+  const ids = [...new Set([...allWeekIds().filter((id) => visibleFunds().some((f) => docFor(f, id) && !docFor(f, id)._draft)), ...(defaultId ? [defaultId] : [])])].sort();
   if (!ids.length) return toast("No reports yet.");
   const opts = (sel) => ids.slice().reverse().map((id) => `<option value="${id}" ${id === sel ? "selected" : ""}>${esc(fmtDate(id))}</option>`).join("");
   const last = ids[ids.length - 1], first = ids[0];
@@ -973,7 +983,7 @@ function rangeDialog(defaultId) {
     <div class="${pers.length > 2 ? "seg5" : "seg"}" role="radiogroup" aria-label="Period">${pers.map(([k, l]) => `<button class="btn" data-per="${k}" role="radio">${l}</button>`).join("")}</div>
     <div class="seg" role="radiogroup" aria-label="File type">
       <button class="btn" data-kind="xlsx" role="radio">Excel</button><button class="btn" data-kind="jpg" role="radio">Image (JPEG)</button></div>
-    <div class="field"><label class="small" for="rgFund">Fund</label><select id="rgFund"><option value="all">All funds (combined)</option>${fundIds().map((f) => `<option value="${f}" ${ui.view === "report" && !ui.sumAll && ui.tab !== "sum" && f === curFund() ? "" : ""}>${esc(fundLabel(f))}</option>`).join("")}</select></div>
+    <div class="field"><label class="small" for="rgFund">Fund</label><select id="rgFund">${seeAllFunds() ? `<option value="all">All funds (combined)</option>` : ""}${visibleFunds().map((f) => `<option value="${f}" ${ui.view === "report" && !ui.sumAll && ui.tab !== "sum" && f === curFund() ? "" : ""}>${esc(fundLabel(f))}</option>`).join("")}</select></div>
     <div class="field" id="rgMonthBox"><label class="small" for="rgMonth" id="rgMonthLbl">Month</label><select id="rgMonth"></select></div>
     <div class="row" id="rgQuick">${Object.keys(quick).map((k) => `<button class="btn small" data-quick="${k}">${k}</button>`).join("")}</div>
     <div class="grid2" id="rgDays"><div class="field"><label class="small" for="rgFrom" id="rgFromLbl">From</label><select id="rgFrom">${opts(d)}</select></div>
@@ -1334,18 +1344,63 @@ function chartPie(items, C, W = 640) {
     s += `<text x="${lx + 18}" y="${y + 19}" font-size="13" ${fill(C.ink)}>${svgEsc(lbl)}</text><text x="${W}" y="${y + 19}" text-anchor="end" font-size="13" ${fill(C.ink)}><tspan font-weight="700">${svgEsc(money(it.v, false))}</tspan><tspan ${fill(C.muted)}> ${pct(it.v, total)}</tspan></text></g>`; });
   return s + "</svg>";
 }
+/** Chart type choices per chart; the first is the default. Remembered on this device. */
+const CHART_TYPES = { inout: [["bar", "Bars"], ["line", "Lines"]], balance: [["line", "Line"], ["bar", "Bars"]], giving: [["pie", "Pie"], ["bar", "Bars"]], spending: [["pie", "Pie"], ["bar", "Bars"]], byfund: [["bar", "Bars"], ["pie", "Pie"]] };
+function chartPref(id) {
+  let v = (ui.chartTypes || {})[id];
+  if (!v) try { v = JSON.parse(localStorage.getItem("cl-chart-types") || "{}")[id]; } catch {}
+  return CHART_TYPES[id].some(([k]) => k === v) ? v : CHART_TYPES[id][0][0];
+}
+function setChartPref(id, v) {
+  ui.chartTypes = { ...(ui.chartTypes || {}), [id]: v };
+  try { const o = JSON.parse(localStorage.getItem("cl-chart-types") || "{}"); o[id] = v; localStorage.setItem("cl-chart-types", JSON.stringify(o)); } catch {}
+}
+/** Cash in and cash out as two lines. */
+function chartLines(rows, C, W = 640) {
+  const H = 260, L = 46, R = 12, T = 30, B = 34, iw = W - L - R, ih = H - T - B;
+  const max = niceMax(Math.max(1, ...rows.flatMap((r) => [r.in, r.out]))); const y = (v) => T + ih - (v / max) * ih;
+  const x = (i) => L + (rows.length < 2 ? iw / 2 : (iw * i) / (rows.length - 1));
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Cash in and cash out" font-family='${FONT}'><rect x="0" y="0" width="${W}" height="${H}" ${fill(C.surface)}/>`;
+  for (let i = 0; i <= 4; i++) { const v = (max * i) / 4, yy = y(v); s += `<line x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}" style="stroke:${C.grid}"/><text x="${L - 6}" y="${yy + 4}" text-anchor="end" font-size="11" ${fill(C.muted)}>${kfmt(v)}</text>`; }
+  s += `<rect x="${L}" y="6" width="12" height="12" rx="3" ${fill(C.in)}/><text x="${L + 17}" y="16" font-size="12" ${fill(C.ink)}>Cash In</text><rect x="${L + 86}" y="6" width="12" height="12" rx="3" ${fill(C.out)}/><text x="${L + 103}" y="16" font-size="12" ${fill(C.ink)}>Cash Out</text>`;
+  for (const [k, col, dash] of [["in", C.in, ""], ["out", C.out, ' stroke-dasharray="6 4"']]) s += `<polyline points="${rows.map((r, i) => `${x(i)},${y(r[k])}`).join(" ")}" fill="none" style="stroke:${col}" stroke-width="2.5"${dash} stroke-linejoin="round" stroke-linecap="round"/>`;
+  const every = Math.ceil(rows.length / Math.max(3, Math.floor(iw / 50))), cw = iw / Math.max(rows.length, 1);
+  rows.forEach((r, i) => { const tip = `${r.label}: In ${money(r.in)} · Out ${money(r.out)}`;
+    s += `<g data-tip="${svgEsc(tip)}"><title>${svgEsc(tip)}</title><rect x="${x(i) - cw / 2}" y="${T}" width="${cw}" height="${ih}" fill="transparent"/><circle cx="${x(i)}" cy="${y(r.in)}" r="4" style="fill:${C.in};stroke:${C.surface}" stroke-width="2"/><rect x="${x(i) - 4}" y="${y(r.out) - 4}" width="8" height="8" style="fill:${C.out};stroke:${C.surface}" stroke-width="2"/></g>`;
+    if (i % every === 0) s += `<text x="${x(i)}" y="${H - B + 16}" text-anchor="middle" font-size="11" ${fill(C.muted)}>${svgEsc(r.label)}</text>`; });
+  s += `<line x1="${L}" x2="${W - R}" y1="${T + ih}" y2="${T + ih}" style="stroke:${C.muted}"/>`;
+  return s + "</svg>";
+}
+/** Balance after each Sunday as bars. */
+function chartBalanceBars(pts, C, W = 640) {
+  const H = 220, L = 46, R = 8, T = 16, B = 34, iw = W - L - R, ih = H - T - B;
+  const lo = Math.min(0, ...pts.map((p) => p.v)), hi = niceMax(Math.max(1, ...pts.map((p) => p.v))); const y = (v) => T + ih - ((v - lo) / (hi - lo)) * ih;
+  const bw = iw / Math.max(pts.length, 1), w = Math.min(24, bw - 2);
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Balance after each Sunday" font-family='${FONT}'><rect x="0" y="0" width="${W}" height="${H}" ${fill(C.surface)}/>`;
+  for (let i = 0; i <= 4; i++) { const v = lo + ((hi - lo) * i) / 4, yy = y(v); s += `<line x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}" style="stroke:${C.grid}"/><text x="${L - 6}" y="${yy + 4}" text-anchor="end" font-size="11" ${fill(C.muted)}>${kfmt(v)}</text>`; }
+  const every = Math.ceil(pts.length / Math.max(2, Math.floor(iw / 80))), z = y(0);
+  pts.forEach((p, i) => { const cx = L + bw * i + bw / 2, top = Math.min(y(p.v), z), h = Math.abs(y(p.v) - z), tip = `${p.label}: ${money(p.v)}`;
+    s += `<g data-tip="${svgEsc(tip)}"><title>${svgEsc(tip)}</title><rect x="${cx - bw / 2}" y="${T}" width="${bw}" height="${ih}" fill="transparent"/>${p.v >= 0 ? `<path d="${barPath(cx - w / 2, top, w, h)}" ${fill(C.bal)}/>` : `<rect x="${cx - w / 2}" y="${top}" width="${w}" height="${h}" ${fill(C.bal)}/>`}</g>`;
+    if (i % every === 0) s += `<text x="${cx}" y="${H - B + 16}" text-anchor="middle" font-size="11" ${fill(C.muted)}>${svgEsc(p.short || p.label)}</text>`; });
+  s += `<line x1="${L}" x2="${W - R}" y1="${z}" y2="${z}" style="stroke:${C.muted}"/>`;
+  return s + "</svg>";
+}
 function periodCharts(md, C, W = 640) {
   const wk = md.per.kind === "week";
-  const ctx = wk ? reportIds().filter((id) => id <= md.per.key).slice(-8).map((id) => ({ id, t: weekTotals(reportFor(md.fund, id)) })) : md.weeks;
+  const ctx = wk ? reportIds().filter((id) => id <= md.per.key && (md.fund === "all" || (docFor(md.fund, id) && !docFor(md.fund, id)._draft))).slice(-8).map((id) => ({ id, t: weekTotals(reportFor(md.fund, id)) })) : md.weeks;
   const tbl = wk ? ctx.map(({ id, t }) => ({ label: fmtDate(id, { month: "short", day: "numeric" }), in: t.receipts, out: t.disb })) : periodTable(md);
   const pts = ctx.map(({ id, t }) => ({ label: fmtDate(id), short: fmtDate(id, { month: "short", day: "numeric" }), v: t.end }));
+  const giving = [...IN_COLS.slice(0, 4).map(([k, l]) => ({ label: l, v: md.s.col[k] || 0 })), ...(Object.keys(md.s.otherBy).length ? Object.entries(md.s.otherBy).map(([k, v]) => ({ label: `Others · ${k}`, v })) : [{ label: "Others", v: md.s.col.other || 0 }])];
+  const spending = Object.entries(md.s.byAccount).map(([k, v]) => ({ label: k, v }));
+  const part = (id, items, color) => (chartPref(id) === "pie" ? chartPie(items, C, W) : chartShares(items, color, C, W));
   const out = [
-    [wk ? "Cash in and out · last 8 weeks" : md.per.kind === "month" ? "Cash in and out per Sunday" : "Cash in and out per month", chartInOut(tbl, C, W)],
-    [(md.fund === "all" ? "Total funds after each Sunday" : "Balance after each Sunday") + (wk ? " · last 8 weeks" : ""), chartBalance(pts, C, W)],
-    ["Where giving came from", chartPie([...IN_COLS.slice(0, 4).map(([k, l]) => ({ label: l, v: md.s.col[k] || 0 })), ...(Object.keys(md.s.otherBy).length ? Object.entries(md.s.otherBy).map(([k, v]) => ({ label: `Others · ${k}`, v })) : [{ label: "Others", v: md.s.col.other || 0 }])], C, W)],
-    ["Where money went", chartPie(Object.entries(md.s.byAccount).map(([k, v]) => ({ label: k, v })), C, W)],
+    { id: "inout", title: wk ? "Cash in and out · last 8 weeks" : md.per.kind === "month" ? "Cash in and out per Sunday" : "Cash in and out per month", svg: chartPref("inout") === "line" ? chartLines(tbl, C, W) : chartInOut(tbl, C, W) },
+    { id: "balance", title: (md.fund === "all" ? "Total funds after each Sunday" : "Balance after each Sunday") + (wk ? " · last 8 weeks" : ""), svg: chartPref("balance") === "bar" ? chartBalanceBars(pts, C, W) : chartBalance(pts, C, W) },
+    { id: "giving", title: "Where giving came from", svg: part("giving", giving, C.in) },
+    { id: "spending", title: "Where money went", svg: part("spending", spending, C.out) },
   ];
-  if (md.fund === "all" && fundIds().length > 1) out.push(["Cash in by fund", chartShares(fundIds().map((f, i) => ({ label: fundName(f), v: md.s.byFund[f].in, color: C.cat[i % 8] })), C.in, C, W)]);
+  if (md.fund === "all" && fundIds().length > 1) { const items = fundIds().map((f, i) => ({ label: fundName(f), v: md.s.byFund[f].in, color: C.cat[i % 8] }));
+    out.push({ id: "byfund", title: "Cash in by fund", svg: chartPref("byfund") === "pie" ? chartPie(items, C, W) : chartShares(items, C.in, C, W) }); }
   return out;
 }
 
@@ -1355,7 +1410,7 @@ async function monthImage(md) {
   const R = monthRows(md), fund = md.fund, tbl = periodTable(md);
   const W = 1080, P = 56, IW = W - P * 2, sans = '"IBM Plex Sans", "Segoe UI", system-ui, sans-serif', mono = '"IBM Plex Mono", ui-monospace, Menlo, monospace';
   const charts = periodCharts(md, VIZ_LIGHT, 640);
-  const imgs = await Promise.all(charts.map(([, svg]) => new Promise((ok) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => ok(null); im.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg); })));
+  const imgs = await Promise.all(charts.map(({ svg }) => new Promise((ok) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => ok(null); im.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg); })));
   const chartH = imgs.reduce((a, im) => a + (im ? (im.height / im.width) * IW + 90 : 0), 0);
   const rowH = (k) => (k === "sec" ? 46 : k === "grand" ? 64 : 44);
   const H = P + 150 + R.reduce((s, [, , k]) => s + rowH(k), 0) + 40 + 60 + 40 + tbl.length * 40 + 44 + 30 + chartH + 40 + 130 + P;
@@ -1397,7 +1452,7 @@ async function monthImage(md) {
   g.fillStyle = ink; g.fillRect(P, y, IW, 2);
   rowOut(["Total", money(md.s.receipts, false), money(md.s.disb, false), money(md.s.end, false)], true, null);
   y += 30;
-  charts.forEach(([title], i) => { const im = imgs[i]; if (!im) return; y += 20; text(title.toUpperCase(), P, y + 30, `700 22px ${sans}`, muted); y += 50; const h = (im.height / im.width) * IW; g.drawImage(im, P, y, IW, h); y += h + 20; });
+  charts.forEach(({ title }, i) => { const im = imgs[i]; if (!im) return; y += 20; text(title.toUpperCase(), P, y + 30, `700 22px ${sans}`, muted); y += 50; const h = (im.height / im.width) * IW; g.drawImage(im, P, y, IW, h); y += h + 20; });
   y += 40;
   const sw = (IW - 40) / 3;
   monthSigners(fund).forEach(([l, v], i) => { const x = P + i * (sw + 20); g.fillStyle = ink; g.fillRect(x, y + 70, sw, 2);
@@ -1413,19 +1468,21 @@ const exportMonthImage = (ym, fund) => exportPeriodImage(periodOf("month", ym), 
 
 // ---------- Reports page (admin): period statement with charts ----------
 function viewAnalysis() {
-  if (!canSeeFunds()) return `<section><h1>Funds</h1><div class="small muted">Only an admin or a view-only member can open this page.</div></section>`;
-  const ids = reportIds(); if (!ids.length) return `<section><h1>Funds</h1><div class="small muted">No reports yet.</div></section>`;
+  if (!canSeeFunds()) return `<section><h1>Analysis</h1><div class="small muted">You have no fund assigned yet. Ask the admin.</div></section>`;
+  const fundOpts = seeAllFunds() ? ["all", ...fundIds()] : visibleFunds();
+  const fund = fundOpts.includes(ui.anFund) ? ui.anFund : fundOpts[0]; ui.anFund = fund;
+  const ids = reportIds().filter((id) => fund === "all" || (docFor(fund, id) && !docFor(fund, id)._draft));
+  if (!ids.length) return `<section><h1>Analysis</h1><div class="small muted">No ${fund === "all" ? "" : esc(fundName(fund)) + " "}reports yet.</div></section>`;
   const kind = ui.anKind || "year"; const keys = periodKeys(kind, ids);
   if (!keys.includes(ui.anKey)) ui.anKey = keys[0];
-  const fund = ui.anFund && (ui.anFund === "all" || fundIds().includes(ui.anFund)) ? ui.anFund : "all";
   const per = periodOf(kind, ui.anKey), md = periodData(per, fund);
   const today = todayISO(), ongoing = per.from <= today && per.to >= today && kind !== "week";
   const label = (k) => { const p = periodOf(kind, k); return p.label + (p.from <= today && p.to >= today && kind !== "week" ? " · so far" : ""); };
-  const head = `<section><h1>Funds</h1><div class="small muted">${esc(per.label)}${ongoing ? ` · up to ${esc(fmtDate(md ? md.ids[md.ids.length - 1] : today, { month: "short", day: "numeric" }))}` : ""}</div></section>
+  const head = `<section><h1>Analysis</h1><div class="small muted">${esc(per.label)}${ongoing ? ` · up to ${esc(fmtDate(md ? md.ids[md.ids.length - 1] : today, { month: "short", day: "numeric" }))}` : ""}</div></section>
   <section class="panel an-ctl">
     <div class="seg5x" role="radiogroup" aria-label="View by">${PERIOD_KINDS.map(([k, l]) => `<button class="btn ${k === kind ? "primary" : ""}" data-an-kind="${k}" role="radio" aria-checked="${k === kind}">${l}</button>`).join("")}</div>
     <div class="grid2"><div class="field"><label class="small" for="anKey">${PERIOD_KINDS.find(([k]) => k === kind)[1]}</label><select id="anKey" data-an-key>${keys.map((k) => `<option value="${k}" ${k === ui.anKey ? "selected" : ""}>${esc(label(k))}</option>`).join("")}</select></div>
-      <div class="field"><label class="small" for="anFund">Fund</label><select id="anFund" data-an-fund><option value="all">All funds</option>${fundIds().map((f) => `<option value="${f}" ${f === fund ? "selected" : ""}>${esc(fundName(f))}</option>`).join("")}</select></div></div>
+      <div class="field"><label class="small" for="anFund">Fund</label><select id="anFund" data-an-fund ${fundOpts.length < 2 ? "disabled" : ""}>${fundOpts.map((f) => `<option value="${f}" ${f === fund ? "selected" : ""}>${f === "all" ? "All funds" : esc(fundName(f))}</option>`).join("")}</select></div></div>
     <div class="row"><button class="btn primary" data-an-dl="xlsx">Excel</button><button class="btn" data-an-dl="jpg">Image (JPEG)</button></div>
   </section>`;
   if (!md) return head + `<section class="panel small muted">No reports for ${esc(fundName(fund))} in ${esc(per.label)}.</section>`;
@@ -1448,7 +1505,7 @@ function viewAnalysis() {
     return `<div class="an-fund"><div class="row"><b>${esc(fundName(f))}</b>${h ? `<span class="small muted">${esc(h)}</span>` : ""}</div><div class="an-v">${money(en)}</div>
       <table class="st small"><tr><td>Start</td><td class="a">${money(st, false)}</td></tr><tr><td>Cash in</td><td class="a">${money(d ? d.s.receipts : 0, false)}</td></tr><tr><td>Cash out</td><td class="a">${money(d ? d.s.disb : 0, false)}</td></tr>${d && (d.s.tIn || d.s.tOut) ? `<tr><td>Moved in / out</td><td class="a">${money(d.s.tIn - d.s.tOut, false)}</td></tr>` : ""}</table></div>`; }).join("")}</section>`;
   return head + cards + `<section class="an-tiles">${tiles.map(([l, v, sub]) => `<div class="an-tile"><div class="small muted">${l}</div><div class="an-v">${v}</div><div class="small muted">${sub}</div></div>`).join("")}</section>
-  ${charts.map(([t, svg]) => `<section class="panel an-chart"><h3>${esc(t)}</h3>${svg}</section>`).join("")}
+  ${charts.map(({ id, title, svg }) => `<section class="panel an-chart"><div class="an-chart-head"><h3>${esc(title)}</h3><div class="an-type" role="radiogroup" aria-label="Chart type">${CHART_TYPES[id].map(([k, l]) => `<button class="btn small ${chartPref(id) === k ? "on" : ""}" data-chart-type="${id}:${k}" role="radio" aria-checked="${chartPref(id) === k}">${l}</button>`).join("")}</div></div>${svg}</section>`).join("")}
   <section class="panel"><h3>${kind === "week" ? "Per fund" : kind === "month" ? "Per Sunday" : "Per month"}</h3><div class="scroll"><table class="st small"><tr><th></th><th class="a">Cash In</th><th class="a">Cash Out</th><th class="a">${fund === "all" ? "Total funds" : "Balance"}</th></tr>
     ${tbl.map((r) => `<tr><td>${esc(r.label)}</td><td class="a">${money(r.in, false)}</td><td class="a">${money(r.out, false)}</td><td class="a">${r.end == null ? "–" : money(r.end, false)}</td></tr>`).join("")}
     <tr><td><b>Total</b></td><td class="a"><b>${money(s.receipts, false)}</b></td><td class="a"><b>${money(s.disb, false)}</b></td><td class="a"><b>${money(s.end, false)}</b></td></tr></table></div></section>`;
@@ -1470,10 +1527,11 @@ function viewReport() {
   const fund = curFund(), w = weekFor(id), st = weekStatus(w);
   const mine = canEditFund(fund), locked = w.status === "submitted" || !mine;
   const ids = [...new Set([...allWeekIds(), id])].sort(), i = ids.indexOf(id);
+  if (!seeAllFunds()) ui.sumAll = false;
   const tab = ui.tab, all = tab === "sum" && ui.sumAll;
   const body = all ? sheetSummaryAll(id) : tab === "in" ? sheetIn(w, locked) : tab === "out" ? sheetOut(w, locked) : sheetSummary(w, locked);
-  const fundBar = `<div class="fundbar" role="radiogroup" aria-label="Fund">${fundIds().map((f) => `<button class="btn ${!all && f === fund ? "on" : ""}" data-fund-pick="${f}" role="radio" aria-checked="${!all && f === fund}">${esc(fundLabel(f))}</button>`).join("")}
-    ${tab === "sum" ? `<button class="btn ${all ? "on" : ""}" data-fund-pick="all" role="radio" aria-checked="${all}">All funds</button>` : ""}</div>`;
+  const fundBar = `<div class="fundbar" role="radiogroup" aria-label="Fund">${visibleFunds().map((f) => `<button class="btn ${!all && f === fund ? "on" : ""}" data-fund-pick="${f}" role="radio" aria-checked="${!all && f === fund}">${esc(fundLabel(f))}</button>`).join("")}
+    ${tab === "sum" && seeAllFunds() ? `<button class="btn ${all ? "on" : ""}" data-fund-pick="all" role="radio" aria-checked="${all}">All funds</button>` : ""}</div>`;
   return `
   <section class="report-head">
     <div class="title"><span class="label">Sunday</span>
@@ -1813,10 +1871,11 @@ document.addEventListener("click", (e) => {
   if (d.go) return go(d.go);
   if (d.openWeek) { if (d.openFund) ui.fund = d.openFund; ui.sumAll = false; return go("report", { weekId: d.openWeek, tab: d.tab || ui.tab || "in" }); }
   if (d.weekNav) return go("report", { weekId: d.weekNav });
-  if (d.fundPick) { if (d.fundPick === "all") ui.sumAll = true; else { ui.fund = d.fundPick; ui.sumAll = false; } return render(); }
+  if (d.fundPick) { if (d.fundPick === "all") { if (seeAllFunds()) ui.sumAll = true; } else { ui.fund = d.fundPick; ui.sumAll = false; } return render(); }
   if (d.tabBtn) { ui.tab = d.tabBtn; return render(); }
   if (d.anKind) { ui.anKind = d.anKind; ui.anKey = periodKeyFor(d.anKind, ui.anYm || (reportIds().pop() || todayISO()).slice(0, 7)); return render(); }
-  if (d.anDl) { const k = ui.anKind || "year", f = ui.anFund || "all";
+  if (d.chartType) { const [id, v] = d.chartType.split(":"); setChartPref(id, v); return render(); }
+  if (d.anDl) { const k = ui.anKind || "year", f = (seeAllFunds() ? ["all", ...fundIds()] : visibleFunds()).includes(ui.anFund) ? ui.anFund : visibleFunds()[0];
     if (k === "week") { const w = reportFor(f, ui.anKey); return d.anDl === "jpg" ? exportImage(w) : exportXlsx(w); }
     const per = periodOf(k, ui.anKey); return d.anDl === "jpg" ? exportPeriodImage(per, f) : exportPeriodXlsx(per, f); }
   if (d.delTr) return removeRow("transfers", d.delTr);
@@ -2236,7 +2295,7 @@ function giversDialog() {
     <div class="row">${Object.keys(quick).map((k) => `<button class="btn small" data-gq-range="${k}">${k}</button>`).join("")}</div>
     <div class="grid2"><div class="field"><label class="small" for="gvFrom">From</label><input type="date" id="gvFrom" value="${y}-01-01"></div>
       <div class="field"><label class="small" for="gvTo">To</label><input type="date" id="gvTo" value="${t}"></div></div>
-    <div class="field"><label class="small" for="gvFund">Fund</label><select id="gvFund"><option value="all">All funds</option>${fundIds().map((f) => `<option value="${f}">${esc(fundName(f))}</option>`).join("")}</select></div>
+    <div class="field"><label class="small" for="gvFund">Fund</label><select id="gvFund">${seeAllFunds() ? `<option value="all">All funds</option>` : ""}${visibleFunds().map((f) => `<option value="${f}">${esc(fundName(f))}</option>`).join("")}</select></div>
     <div class="small muted" id="gvInfo"></div>
     <div class="row"><span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn primary" id="gvGo">Download</button></div>`, (m) => {
     const info = () => { const r = giversReport($("#gvFrom", m).value, $("#gvTo", m).value, $("#gvFund", m).value);
