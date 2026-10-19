@@ -136,7 +136,15 @@ main > *, .sheet-box > *, .statement > * { min-width: 0; }
 .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .fund-box { border: 1px solid var(--grid); border-radius: 10px; padding: 10px; display: grid; gap: 8px; }
 .member { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--grid); }
-.member .em { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+.member .em { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; display: grid; gap: 2px; }
+.perm-list { display: grid; gap: 8px; }
+.perm { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--line); border-radius: 10px; padding: 12px; cursor: pointer; }
+.perm input { width: 20px; height: 20px; margin-top: 2px; flex: none; }
+.perm > span { display: grid; gap: 2px; }
+.perm .muted { font-size: .9rem; }
+.fund-ticks { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 4px 4px 34px; }
+.tick { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 8px 14px; cursor: pointer; }
+.tick input { width: 18px; height: 18px; }
 .member select { border: 1px solid var(--line); border-radius: 8px; padding: 8px; background: var(--sheet); font-size: 1rem; }
 .fundbar { display: flex; gap: 6px; flex-wrap: wrap; }
 .fundbar .btn { min-height: 40px; }
@@ -381,16 +389,31 @@ const DEFAULT_SETTINGS = {
     cash: { name: "Cash", holder: "", counted: "", verified: "", noted: "" },
     online: { name: "Online", holder: "", counted: "", verified: "", noted: "" },
   },
+  fundOrder: ["cash", "online"],
 };
 // ---------- funds: where the money is kept, each with its own holder and report ----------
-const FUND_IDS = ["cash", "online"];
+/** Funds in display order. "cash" is always first (its reports live in weeks/); others live in funds/{id}/weeks/. */
+function fundIds() {
+  const order = (state.settings.fundOrder || []).filter((f) => f !== "cash" && (state.settings.funds || {})[f] && !(state.settings.funds[f] || {}).removed);
+  return ["cash", ...order];
+}
 function fundCfg(f) { const d = DEFAULT_SETTINGS.funds[f] || { name: f }; return { ...d, ...((state.settings.funds || {})[f] || {}) }; }
 const fundName = (f) => (f === "all" ? "All funds" : fundCfg(f).name || f);
 const fundLabel = (f) => { const c = fundCfg(f); return c.holder ? `${c.name} · ${c.holder}` : c.name; };
-const curFund = () => (FUND_IDS.includes(ui.fund) ? ui.fund : "cash");
+const curFund = () => (fundIds().includes(ui.fund) ? ui.fund : "cash");
 /** What this person may edit: "all", a fund id, or "none". Without Firebase everyone edits everything. */
-const myRole = () => (typeof Fb !== "undefined" && Fb.on ? Fb.role : "all");
-const canEditFund = (f) => myRole() === "all" || myRole() === f;
+/** This person's permissions: ["admin"], ["view"], or the funds they enter (e.g. ["cash"]). Without Firebase: admin. */
+const myPerms = () => (typeof Fb !== "undefined" && Fb.on ? Fb.perms : ["admin"]);
+const isAdmin = () => myPerms().includes("admin");
+const canEditFund = (f) => isAdmin() || myPerms().includes(f);
+const canEditAny = () => isAdmin() || myPerms().some((p) => fundIds().includes(p));
+/** Old member lists stored one fund as text; new ones store a list. */
+const normPerms = (r) => (Array.isArray(r) ? r : r === "all" ? ["admin"] : r ? [r] : []);
+function permsLabel(perms) {
+  if (perms.includes("admin")) return "Admin · can do everything";
+  const f = perms.filter((p) => fundIds().includes(p));
+  return f.length ? `Enters ${f.map(fundName).join(", ")}` : "View only";
+}
 const weeksOf = (f) => state.funds[f] || (state.funds[f] = {});
 const fundPath = (f, id) => (f === "cash" ? "weeks/" + id : `funds/${f}/weeks/${id}`);
 function newWeek(id, fund = curFund()) {
@@ -420,13 +443,15 @@ const state = { settings: clone(DEFAULT_SETTINGS), givers: {}, funds: { cash: {}
 // state.weeks = the reports of the fund being viewed (most screens work on one fund at a time)
 Object.defineProperty(state, "weeks", { get: () => weeksOf(curFund()), set: (v) => { state.funds[curFund()] = v; }, enumerable: false });
 /** Every saved report of every fund. */
-const allDocs = () => FUND_IDS.flatMap((f) => Object.values(weeksOf(f)));
+const allDocs = () => fundIds().flatMap((f) => Object.values(weeksOf(f)));
 /** Sundays that have a report in any fund. */
-const allWeekIds = () => [...new Set(FUND_IDS.flatMap((f) => Object.keys(weeksOf(f))))].sort();
+const allWeekIds = () => [...new Set(fundIds().flatMap((f) => Object.keys(weeksOf(f))))].sort();
 const docFor = (f, id) => weeksOf(f)[id] || null;
 function mergeSettings(d) {
   const s = { ...clone(DEFAULT_SETTINGS), ...(d || {}) };
-  s.funds = {}; for (const f of FUND_IDS) s.funds[f] = { ...DEFAULT_SETTINGS.funds[f], ...(((d || {}).funds || {})[f] || {}) };
+  const ids = [...new Set(["cash", ...((d && d.fundOrder) || DEFAULT_SETTINGS.fundOrder), ...Object.keys((d && d.funds) || {})])];
+  s.funds = {}; for (const f of ids) s.funds[f] = { ...(DEFAULT_SETTINGS.funds[f] || { name: f, holder: "", counted: "", verified: "", noted: "" }), ...(((d || {}).funds || {})[f] || {}) };
+  s.fundOrder = ids;
   return s;
 }
 const ui = { view: "home", weekId: null, tab: "in", giverQuery: "", selected: new Set(), pendingRender: false, fund: "cash", sumAll: false };
@@ -530,13 +555,14 @@ const Fb = {
     };
   },
   // Members and their funds (only the owner can change these; see firestore.rules)
-  access: { emails: [], roles: {} }, role: "all",
+  access: { emails: [], roles: {} }, perms: ["admin"],
   async loadAccess() {
     try { const s = await this.db.doc("access/members").get(); const d = (s.exists && s.data()) || {};
       this.access = { emails: d.emails || [], roles: d.roles || {} }; } catch {}
     const e = (this.user && this.user.email || "").toLowerCase();
-    // Signed-in and allowed in, but not on the list: that is the owner
-    this.role = this.access.roles[e] || (this.access.emails.includes(e) ? "none" : "all");
+    // Signed-in and allowed in, but not on the list: that is the owner (admin)
+    this.perms = this.access.emails.includes(e) ? normPerms(this.access.roles[e]) : ["admin"];
+    if (!this.perms.length) this.perms = ["view"];
     return this.access;
   },
   async members() { await this.loadAccess(); return this.access.emails; },
@@ -571,25 +597,30 @@ const Store = {
       const seed = document.getElementById("seed-data");
       if (!raw && seed) { raw = seed.textContent; this.seeded = true; }
       if (raw) { const d = JSON.parse(raw); state.settings = mergeSettings(d.settings); state.givers = d.givers || {};
-        state.funds = { cash: (d.funds && d.funds.cash) || d.weeks || {}, online: (d.funds && d.funds.online) || {} };
-        for (const f of FUND_IDS) Object.values(state.funds[f]).forEach((w) => { w.fund = f; fixWeek(w); }); }
+        state.funds = { ...(d.funds || {}), cash: (d.funds && d.funds.cash) || d.weeks || {} };
+        for (const f of Object.keys(state.funds)) Object.values(state.funds[f]).forEach((w) => { w.fund = f; fixWeek(w); }); }
     } catch {}
   },
   saveLocal() { try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch {} },
   subscribe() {
-    const db = this.db; let left = 4; let done;
-    const ready = new Promise((r) => (done = r));
+    const db = this.db; let left = 3; let done; let readyDone = false;
+    const ready = new Promise((r) => (done = () => { readyDone = true; r(); }));
     const marker = () => { let hit = false; return () => { if (!hit) { hit = true; if (--left === 0) done(); } }; };
-    const m1 = marker(), m2 = marker(), m3 = marker(), m4 = marker();
+    const m1 = marker(), m2 = marker(), m3 = marker();
+    const watched = new Set();
+    // watch every fund's reports; funds added later in Settings start being watched when they appear
+    const watchFunds = (countInReady) => { for (const f of fundIds()) if (f !== "cash" && !watched.has(f)) {
+      watched.add(f); let mk = () => {}; if (countInReady) { left++; mk = marker(); }
+      fundListener(f, db.collection(`funds/${f}/weeks`).limit(1000), mk); } };
     // Firebase: also hear cache-vs-server changes, and count a listener as loaded only once the server answered
     const listen = (ref, next, err, mark) => Fb.on
       ? ref.onSnapshot({ includeMetadataChanges: true }, (snap) => { next(snap); if (!snap.metadata.fromCache) mark(); }, err)
       : ref.onSnapshot((snap) => { next(snap); mark(); }, err);
     listen(db.doc("settings/main"), (snap) => {
       const d = snap.exists ? snap.data() : null;
-      if (d) { const ns = mergeSettings(d); if (JSON.stringify(ns) === JSON.stringify(state.settings)) return; state.settings = ns; }
-      requestRender();
-    }, () => m1(), m1);
+      if (d) { const ns = mergeSettings(d); if (JSON.stringify(ns) !== JSON.stringify(state.settings)) { state.settings = ns; requestRender(); } }
+      watchFunds(!readyDone);
+    }, () => { watchFunds(!readyDone); m1(); }, m1);
     listen(db.collection("givers").limit(1000), (qs) => {
       const g = {}; qs.docs.forEach((d) => { g[d.id] = { ...d.data(), id: d.id }; });
       if (JSON.stringify(g) === JSON.stringify(state.givers)) return; // our own save coming back
@@ -605,7 +636,6 @@ const Store = {
       state.funds[f] = w; requestRender();
     }, () => { mark(); toast("Could not load weekly reports."); }, mark);
     fundListener("cash", db.collection("weeks").limit(1000), m3);
-    fundListener("online", db.collection("funds/online/weeks").limit(1000), m4);
     return Promise.race([ready, new Promise((r) => setTimeout(r, 8000))]);
   },
   write(path, data) {
@@ -750,7 +780,7 @@ const sortedWeekIds = (f = curFund()) => Object.keys(weeksOf(f)).sort();
 function transfersOf(w) {
   if (!w || w.fund === "all") return { out: 0, in: 0 };
   const out = (w.transfers || []).reduce((s, x) => s + (x.amount || 0), 0);
-  let inn = 0; for (const f of FUND_IDS) if (f !== w.fund) { const o = docFor(f, w.id); if (o) for (const x of o.transfers || []) if ((x.to || "") === w.fund) inn += x.amount || 0; }
+  let inn = 0; for (const f of fundIds()) if (f !== w.fund) { const o = docFor(f, w.id); if (o) for (const x of o.transfers || []) if ((x.to || "") === w.fund) inn += x.amount || 0; }
   return { out, in: inn };
 }
 function beginBalance(w, depth = 0) {
@@ -776,7 +806,7 @@ function fundBegin(f, id) {
 }
 /** All funds combined for one Sunday (read-only). Moves between funds cancel out. */
 function consolidated(id) {
-  const docs = FUND_IDS.map((f) => docFor(f, id)).filter(Boolean).map(fixWeek);
+  const docs = fundIds().map((f) => docFor(f, id)).filter(Boolean).map(fixWeek);
   const tag = (rows, f) => rows.map((r) => ({ ...r, _fund: f }));
   const noName = {}; for (const d of docs) for (const [k] of IN_COLS) if (d.noName[k]) noName[k] = (noName[k] || 0) + d.noName[k];
   noName.otherNote = docs.map((d) => d.noName.otherNote).filter(Boolean).join(", ");
@@ -784,7 +814,7 @@ function consolidated(id) {
     cashIn: docs.flatMap((d) => tag(d.cashIn, d.fund)), cashOut: docs.flatMap((d) => tag(d.cashOut, d.fund)), noName,
     midweek: (docFor("cash", id) || {}).midweek || { date: addDays(id, -4) }, transfers: [], count: {},
     notes: docs.map((d) => d.notes).filter(Boolean).join(" · ") });
-  m._begin = FUND_IDS.reduce((s, f) => s + fundBegin(f, id), 0);
+  m._begin = fundIds().reduce((s, f) => s + fundBegin(f, id), 0);
   m._docs = docs;
   return m;
 }
@@ -792,7 +822,7 @@ function consolidated(id) {
 function reportFor(fund, id) { return fund === "all" ? consolidated(id) : (docFor(fund, id) || fixWeek(newWeek(id, fund))); }
 /** Per-fund balances for a Sunday, for the "Funds" block of the combined report. */
 function fundBalances(id) {
-  return FUND_IDS.map((f) => { const d = docFor(f, id); const t = d ? weekTotals(d) : null; const begin = t ? t.begin : fundBegin(f, id);
+  return fundIds().map((f) => { const d = docFor(f, id); const t = d ? weekTotals(d) : null; const begin = t ? t.begin : fundBegin(f, id);
     return { f, name: fundName(f), holder: fundCfg(f).holder, begin, end: t ? t.end : begin, t }; });
 }
 function denomList() { return String(state.settings.denominations || "").split(/[,\s]+/).map(Number).filter((n) => n > 0); }
@@ -855,13 +885,13 @@ function ensureCurrentWeek() {
 function viewHome() {
   const cur = ensureCurrentWeek();
   const w = consolidated(cur), t = weekTotals(w), st = weekStatus(w);
-  const myF = FUND_IDS.find(canEditFund) || curFund();
+  const myF = fundIds().find(canEditFund) || curFund();
   const bal = fundBalances(cur);
-  const editable = FUND_IDS.filter(canEditFund);
+  const editable = fundIds().filter(canEditFund);
   const prevOpen = editable.flatMap((f) => sortedWeekIds(f).filter((id) => id < cur && docFor(f, id).status !== "submitted" && !docFor(f, id)._draft).map((id) => ({ id, f })));
   const needsName = !state.settings.churchName;
   const noGivers = !Object.keys(state.givers).length;
-  const allIds = [...new Set([cur, ...allWeekIds()])].sort().reverse().filter((id) => id === cur || FUND_IDS.some((f) => docFor(f, id) && !docFor(f, id)._draft));
+  const allIds = [...new Set([cur, ...allWeekIds()])].sort().reverse().filter((id) => id === cur || fundIds().some((f) => docFor(f, id) && !docFor(f, id)._draft));
   const list = (ui.showAll ? allIds : allIds.slice(0, 6)).map((id) => {
     const x = consolidated(id), xt = weekTotals(x), xs = weekStatus(x);
     return `<button class="week-item" data-open-week="${id}">
@@ -871,7 +901,7 @@ function viewHome() {
     </button>`;
   }).join("");
   return `
-  ${needsName || noGivers ? `<div class="panel"><div class="row"><b style="flex:1 1 160px">Set up</b>
+  ${(needsName || noGivers) && isAdmin() ? `<div class="panel"><div class="row"><b style="flex:1 1 160px">Set up</b>
     ${needsName ? `<button class="btn" data-go="settings">Church name</button>` : ""}
     ${noGivers ? `<label class="btn" for="stmtFile">Import old records</label><input type="file" id="stmtFile" accept=".xlsx,.xls" hidden>` : ""}</div></div>` : ""}
   <section class="hero" aria-labelledby="curWeek">
@@ -902,7 +932,7 @@ function addPastDialog() {
   const cur = sundayOf(todayISO()); const items = [];
   for (let i = 1; i <= 10; i++) items.push(addDays(cur, -7 * i));
   modal(`<h2>Add past Sunday</h2>
-    <div class="pick-grid">${items.map((id) => { const has = FUND_IDS.some((f) => docFor(f, id) && !docFor(f, id)._draft);
+    <div class="pick-grid">${items.map((id) => { const has = fundIds().some((f) => docFor(f, id) && !docFor(f, id)._draft);
       return `<button class="btn pick" data-pick-week="${id}"><b>${esc(fmtDate(id, { month: "short", day: "numeric" }))}</b><span class="small muted">${has ? "Open" : "Add"}</span></button>`; }).join("")}</div>
     <div class="field"><label class="small" for="pastOther">Other date</label><input type="date" id="pastOther" max="${cur}"></div>
     <div class="row"><span class="spacer"></span><button class="btn" data-close>Cancel</button></div>`, (m) => {
@@ -914,7 +944,7 @@ function addPastDialog() {
 
 /** Download Excel for a range of Sundays. */
 function rangeDialog(defaultId) {
-  const ids = [...new Set([...allWeekIds().filter((id) => FUND_IDS.some((f) => docFor(f, id) && !docFor(f, id)._draft)), ...(defaultId ? [defaultId] : [])])].sort();
+  const ids = [...new Set([...allWeekIds().filter((id) => fundIds().some((f) => docFor(f, id) && !docFor(f, id)._draft)), ...(defaultId ? [defaultId] : [])])].sort();
   if (!ids.length) return toast("No reports yet.");
   const opts = (sel) => ids.slice().reverse().map((id) => `<option value="${id}" ${id === sel ? "selected" : ""}>${esc(fmtDate(id))}</option>`).join("");
   const last = ids[ids.length - 1], first = ids[0];
@@ -925,7 +955,7 @@ function rangeDialog(defaultId) {
   modal(`<h2>Download</h2>
     <div class="seg" role="radiogroup" aria-label="File type">
       <button class="btn" data-kind="xlsx" role="radio">Excel</button><button class="btn" data-kind="jpg" role="radio">Image (JPEG)</button></div>
-    <div class="field"><label class="small" for="rgFund">Fund</label><select id="rgFund"><option value="all">All funds (combined)</option>${FUND_IDS.map((f) => `<option value="${f}" ${ui.view === "report" && !ui.sumAll && ui.tab !== "sum" && f === curFund() ? "" : ""}>${esc(fundLabel(f))}</option>`).join("")}</select></div>
+    <div class="field"><label class="small" for="rgFund">Fund</label><select id="rgFund"><option value="all">All funds (combined)</option>${fundIds().map((f) => `<option value="${f}" ${ui.view === "report" && !ui.sumAll && ui.tab !== "sum" && f === curFund() ? "" : ""}>${esc(fundLabel(f))}</option>`).join("")}</select></div>
     <div class="row" id="rgQuick">${Object.keys(quick).map((k) => `<button class="btn small" data-quick="${k}">${k}</button>`).join("")}</div>
     <div class="grid2"><div class="field"><label class="small" for="rgFrom" id="rgFromLbl">From</label><select id="rgFrom">${opts(d)}</select></div>
       <div class="field" id="rgToBox"><label class="small" for="rgTo">To</label><select id="rgTo">${opts(d)}</select></div></div>
@@ -1046,7 +1076,7 @@ function viewReport() {
   const ids = [...new Set([...allWeekIds(), id])].sort(), i = ids.indexOf(id);
   const tab = ui.tab, all = tab === "sum" && ui.sumAll;
   const body = all ? sheetSummaryAll(id) : tab === "in" ? sheetIn(w, locked) : tab === "out" ? sheetOut(w, locked) : sheetSummary(w, locked);
-  const fundBar = `<div class="fundbar" role="radiogroup" aria-label="Fund">${FUND_IDS.map((f) => `<button class="btn ${!all && f === fund ? "on" : ""}" data-fund-pick="${f}" role="radio" aria-checked="${!all && f === fund}">${esc(fundLabel(f))}</button>`).join("")}
+  const fundBar = `<div class="fundbar" role="radiogroup" aria-label="Fund">${fundIds().map((f) => `<button class="btn ${!all && f === fund ? "on" : ""}" data-fund-pick="${f}" role="radio" aria-checked="${!all && f === fund}">${esc(fundLabel(f))}</button>`).join("")}
     ${tab === "sum" ? `<button class="btn ${all ? "on" : ""}" data-fund-pick="all" role="radio" aria-checked="${all}">All funds</button>` : ""}</div>`;
   return `
   <section class="report-head">
@@ -1123,7 +1153,7 @@ function sheetIn(w, locked) {
 
 function sheetOut(w, locked) {
   const t = weekTotals(w); const dis = locked ? "disabled" : ""; const online = w.fund !== "cash";
-  const others = FUND_IDS.filter((f) => f !== w.fund);
+  const others = fundIds().filter((f) => f !== w.fund);
   const accts = state.settings.accounts || DEFAULT_ACCOUNTS;
   const rows = w.cashOut.map((r, i) => `<tr data-row="${r.id}">
     <td class="rn">${locked ? i + 1 : `<button class="minus" data-del-out="${r.id}" aria-label="Remove row ${i + 1}">−</button>`}</td>
@@ -1197,7 +1227,7 @@ function sheetSummaryAll(id) { return sheetSummary(consolidated(id), true); }
 
 function sheetSummary(w, locked) {
   const all = w.fund === "all";
-  const t = weekTotals(w); const checks = all ? FUND_IDS.flatMap((f) => { const d = docFor(f, w.id); return d ? weekChecks(d).map((c) => `${fundName(f)}: ${c}`) : []; }) : weekChecks(w);
+  const t = weekTotals(w); const checks = all ? fundIds().flatMap((f) => { const d = docFor(f, w.id); return d ? weekChecks(d).map((c) => `${fundName(f)}: ${c}`) : []; }) : weekChecks(w);
   const dis = locked ? "disabled" : "";
   const R = statementRows(w, t);
   const stRows = R.map(([l, a, k]) => k === "sec" ? `<tr class="sec"><td colspan="2">${esc(l)}</td></tr>`
@@ -1291,29 +1321,31 @@ function giverTotals() {
 }
 
 function viewSettings() {
-  const s = state.settings;
+  const s = state.settings; const ad = isAdmin() ? "" : "disabled";
   return `
   <section><h1>Settings</h1><div class="small muted">These appear on every report and Excel download.</div></section>
   <section class="panel">
     <div class="grid2">
-      <div class="field"><label class="small" for="setName">Church name</label><input id="setName" data-set="churchName" value="${esc(s.churchName)}" placeholder="e.g. Grace Christian Fellowship"></div>
-      <div class="field"><label class="small" for="setCur">Currency symbol</label><input id="setCur" data-set="currency" value="${esc(s.currency)}"></div>
+      <div class="field"><label class="small" for="setName">Church name</label><input id="setName" data-set="churchName" value="${esc(s.churchName)}" placeholder="e.g. Grace Christian Fellowship" ${ad}></div>
+      <div class="field"><label class="small" for="setCur">Currency symbol</label><input id="setCur" data-set="currency" value="${esc(s.currency)}" ${ad}></div>
     </div>
-    <div class="field"><label class="small" for="setA">Disbursement accounts (one per line)</label><textarea id="setA" data-set="accounts" rows="9">${esc((s.accounts || []).join("\n"))}</textarea></div>
+    <div class="field"><label class="small" for="setA">Disbursement accounts (one per line)</label><textarea id="setA" data-set="accounts" rows="9" ${ad}>${esc((s.accounts || []).join("\n"))}</textarea></div>
   </section>
   <section class="panel"><h3>Funds</h3>
-    ${FUND_IDS.map((f) => { const c = fundCfg(f); const dis = myRole() === "all" ? "" : "disabled"; return `<div class="fund-box">
+    ${fundIds().map((f) => { const c = fundCfg(f); const dis = isAdmin() ? "" : "disabled"; const empty = !Object.keys(weeksOf(f)).length; return `<div class="fund-box">
       <div class="grid2"><div class="field"><label class="small" for="fn_${f}">Fund name</label><input id="fn_${f}" data-fund="${f}" data-fk="name" value="${esc(c.name)}" ${dis}></div>
         <div class="field"><label class="small" for="fh_${f}">Held by</label><input id="fh_${f}" data-fund="${f}" data-fk="holder" value="${esc(c.holder)}" placeholder="Name" ${dis}></div></div>
       <div class="grid3"><div class="field"><label class="small" for="fc_${f}">Counted</label><input id="fc_${f}" data-fund="${f}" data-fk="counted" value="${esc(c.counted)}" ${dis}></div>
         <div class="field"><label class="small" for="fv_${f}">Verified</label><input id="fv_${f}" data-fund="${f}" data-fk="verified" value="${esc(c.verified)}" ${dis}></div>
-        <div class="field"><label class="small" for="fo_${f}">Noted</label><input id="fo_${f}" data-fund="${f}" data-fk="noted" value="${esc(c.noted)}" ${dis}></div></div></div>`; }).join("")}
+        <div class="field"><label class="small" for="fo_${f}">Noted</label><input id="fo_${f}" data-fund="${f}" data-fk="noted" value="${esc(c.noted)}" ${dis}></div></div>
+      ${isAdmin() && f !== "cash" && empty ? `<div class="row"><span class="spacer"></span><button class="btn small ghost" data-del-fund="${f}">Remove fund</button></div>` : ""}</div>`; }).join("")}
+    ${isAdmin() ? `<div class="row"><input id="newFund" class="btn" style="flex:1 1 160px;min-width:0;text-align:left" placeholder="New fund, e.g. GCash" autocomplete="off"><button class="btn" data-action="add-fund">+ Add fund</button></div>` : ""}
     <div class="small muted">Counted, Verified and Noted fill in new reports of that fund.</div>
   </section>
   <section class="panel"><h3>Google Drive</h3>
     ${ui.hasDrive ? `<div class="small muted">Statements are saved as Excel files: the full-year workbook in this folder, and each week in a “Weekly Statements” folder inside it. ${Fb.on ? "Uses the Google account you signed in with." : "Uses the Google Drive connected to your Claude account."}</div>
-    <div class="field"><label class="small" for="setDrive">Drive folder link</label><input id="setDrive" data-set="driveFolder" value="${esc(s.driveFolder || "")}" placeholder="https://drive.google.com/drive/folders/…"></div>
-    <label class="row small" for="setAuto"><input type="checkbox" id="setAuto" data-set-check="driveAuto" ${s.driveAuto ? "checked" : ""}> Upload automatically when a report is submitted</label>
+    <div class="field"><label class="small" for="setDrive">Drive folder link</label><input id="setDrive" data-set="driveFolder" value="${esc(s.driveFolder || "")}" placeholder="https://drive.google.com/drive/folders/…" ${ad}></div>
+    <label class="row small" for="setAuto"><input type="checkbox" id="setAuto" data-set-check="driveAuto" ${s.driveAuto ? "checked" : ""} ${ad}> Upload automatically when a report is submitted</label>
     <div class="row"><button class="btn" data-action="drive-all">Upload all statements now</button><span class="small muted" id="driveStatus">${esc(ui.driveStatus || "")}</span></div>
     <div class="row"><button class="btn" data-action="drive-app">Save app copy + data to Drive</button></div>
     <div class="small muted">${s.driveAllAt ? `Last full upload: ${esc(new Date(s.driveAllAt).toLocaleString())}. ` : ""}${Object.values(state.weeks).filter((w) => w.driveFileId).length} weekly statement(s) in Drive.</div>`
@@ -1321,23 +1353,21 @@ function viewSettings() {
   </section>
   ${Fb.on ? `<section class="panel"><h3>Account & members</h3>
     <div class="row small"><span>Signed in as <b>${esc(Fb.user.email)}</b></span><span class="spacer"></span><button class="btn small" data-action="sign-out">Sign out</button></div>
-    <div class="small muted">${myRole() === "all" ? "You can edit everything. Each member edits only their fund." : myRole() === "none" ? "You can view only. Ask the owner to assign your fund." : `You edit the ${esc(fundName(myRole()))} fund.`}</div>
+    <div class="small muted">You: ${esc(permsLabel(myPerms()))}</div>
     <div id="memberList" class="small">Loading…</div>
-    ${myRole() === "all" ? `<div class="row"><input id="memberAdd" class="btn" style="flex:1 1 180px;min-width:0;text-align:left" type="email" placeholder="email@gmail.com" autocomplete="off">
-      <select id="memberFund" class="btn" aria-label="Fund">${FUND_IDS.map((f) => `<option value="${f}">${esc(fundName(f))}</option>`).join("")}<option value="">View only</option></select>
-      <button class="btn" data-action="member-add">Add</button></div>` : ""}
+    ${isAdmin() ? `<button class="btn primary" data-action="person-add">+ Add person</button>` : ""}
   </section>` : ""}
-  <section class="panel"><h3>Import your Excel statements</h3>
+  ${isAdmin() ? `<section class="panel"><h3>Import your Excel statements</h3>
     <div class="small muted">Upload the “Statements of Accounts per Service” workbook (one tab per service). Every tab becomes a weekly report, and the names become the givers list.</div>
     <div class="row"><label class="btn" for="stmtFile">Upload statements (.xlsx)</label><input type="file" id="stmtFile" accept=".xlsx,.xls" hidden>
       <button class="btn" data-action="export-all">Download all statements (.xlsx)</button></div>
-  </section>
+  </section>` : ""}
   <section class="panel"><h3>Backup</h3>
     <div class="small muted">${Store.mode === "db" ? (Fb.on ? "Data is saved online in your Firebase project and shared with the members below." : "Data is saved online and shared with everyone who can open this page.") : "Data is saved in this browser only. Download a backup regularly, and restore it on another phone or computer."}</div>
     <div class="row"><button class="btn" data-action="backup">Download backup (.json)</button>
       ${Store.mode === "db" ? `<button class="btn" data-action="app-copy">Download app copy with data (.html)</button>` : ""}
-      <label class="btn" for="restoreFile">Restore from backup</label><input type="file" id="restoreFile" accept=".json,application/json" hidden>
-      <span class="spacer"></span><button class="btn danger" data-action="wipe">Erase all data</button></div>
+      ${isAdmin() ? `<label class="btn" for="restoreFile">Restore from backup</label><input type="file" id="restoreFile" accept=".json,application/json" hidden>
+      <span class="spacer"></span><button class="btn danger" data-action="wipe">Erase all data</button>` : ""}</div>
   </section>`;
 }
 
@@ -1389,13 +1419,20 @@ document.addEventListener("click", (e) => {
   if (d.delOut) return removeRow("cashOut", d.delOut);
   if (d.fixName) return fixNameDialog(d.fixName);
   if (d.editGiver) return giverDialog(d.editGiver);
+  if ((d.mergePair || d.notDup) && !canEditAny()) return toast("You can view only.");
   if (d.mergePair) return mergeDialog(d.mergePair.split(","));
   if (d.notDup) { const [a, bb] = d.notDup.split(","); const g = state.givers[a]; g.notSame = [...new Set([...(g.notSame || []), bb])]; Store.saveGiver(g); return render(); }
-  if (d.memberDel) return memberChange("del", d.memberDel);
+  if (d.memberDel) return confirmDialog(`Remove ${d.memberDel}?`, "They will no longer be able to open the ledger.", "Remove", () => memberChange("del", d.memberDel), true);
+  if (d.personEdit) return personDialog(d.personEdit);
+  if (d.delFund) return removeFund(d.delFund);
   if (d.action) return action(d.action, b);
 });
 function mutateWeek(fn, rerender = true) { const w = state.weeks[ui.weekId]; fn(w); Store.saveWeek(w); if (rerender) render(); }
+const ADMIN_ONLY = new Set(["import", "sample", "wipe", "add-fund", "person-add"]);
+const EDITOR_ONLY = new Set(["add-giver", "merge-selected", "export-givers"]);
 function action(a) {
+  if (ADMIN_ONLY.has(a) && !isAdmin()) return toast("Only an admin can do this.");
+  if (EDITOR_ONLY.has(a) && a !== "export-givers" && !canEditAny()) return toast("You can view only.");
   const w = state.weeks[ui.weekId];
   switch (a) {
     case "add-in": case "add-in-5": {
@@ -1411,7 +1448,7 @@ function action(a) {
     case "xlsx": return rangeDialog(w && w.id);
     case "xlsx-range": return rangeDialog(ui.view === "report" ? ui.weekId : null);
     case "add-past": return addPastDialog();
-    case "add-tr": { const others = FUND_IDS.filter((f) => f !== w.fund); const x = { id: uid("t"), date: todayISO() <= w.id && todayISO() >= addDays(w.id, -6) ? todayISO() : w.id, amount: 0, to: others[0], note: "" };
+    case "add-tr": { const others = fundIds().filter((f) => f !== w.fund); const x = { id: uid("t"), date: todayISO() <= w.id && todayISO() >= addDays(w.id, -6) ? todayISO() : w.id, amount: 0, to: others[0], note: "" };
       mutateWeek((w) => w.transfers.push(x)); return; }
     case "toggle-all": ui.showAll = !ui.showAll; return render();
     case "submit": {
@@ -1429,7 +1466,8 @@ function action(a) {
     case "drive-all": return syncAllToDrive();
     case "drive-app": return saveAppCopyToDrive();
     case "sign-out": return Fb.signOut();
-    case "member-add": return memberChange("add");
+    case "person-add": return personDialog(null);
+    case "add-fund": return addFund();
     case "app-copy": return downloadAppCopy();
     case "sample": return loadSample();
     case "backup": return saveFile(`church-ledger-backup-${todayISO()}.json`, new Blob([JSON.stringify(state, null, 2)], { type: "application/json" }));
@@ -1475,10 +1513,10 @@ document.addEventListener("change", (e) => {
   const el = e.target, d = el.dataset;
   if ("sel" in d) { el.checked ? ui.selected.add(d.sel) : ui.selected.delete(d.sel); return renderMergeBar(); }
   if (el.id === "otherSunday" && el.value) { const id = sundayOf(el.value); weekFor(id); return go("report", { weekId: id, tab: "in" }); }
-  if (el.id === "restoreFile" && el.files[0]) return restore(el.files[0]);
+  if (el.id === "restoreFile" && el.files[0]) { if (!isAdmin()) return toast("Only an admin can do this."); return restore(el.files[0]); }
   if ("setCheck" in d) { state.settings[d.setCheck] = el.checked; return Store.saveSettings(); }
-  if ("memberRole" in d) return memberChange("role", d.memberRole, el.value);
   if (el.id === "importFile" && el.files[0]) return readImportFile(el.files[0]);
+  if (el.id === "stmtFile" && el.files[0] && !isAdmin()) return toast("Only an admin can do this.");
   if (el.id === "stmtFile" && el.files[0]) { const f = el.files[0]; el.value = ""; return readStatementsFile(f); }
   if ("inAmt" in d || "out" in d || "nn" in d || "mw" in d || "begin" in d || "tr" in d) { if (el.tagName === "INPUT" && el.inputMode === "decimal" && el.value) el.value = (cents(el.value) / 100).toFixed(2); }
   if ("begin" in d || ("out" in d && d.k === "account")) { Store.saveWeek(state.weeks[ui.weekId]); }
@@ -1539,24 +1577,65 @@ function refreshInTotals(w, r) {
 async function loadMembers() {
   const el = $("#memberList"); if (!el || !Fb.on) return;
   try {
-    const { emails, roles } = await Fb.loadAccess(); const owner = myRole() === "all";
-    const opt = (e) => `<select data-member-role="${esc(e)}" ${owner ? "" : "disabled"} aria-label="Fund for ${esc(e)}">
-      <option value="">View only</option>${FUND_IDS.map((f) => `<option value="${f}" ${roles[e] === f ? "selected" : ""}>${esc(fundName(f))}</option>`).join("")}</select>`;
-    el.innerHTML = emails.length ? emails.map((e) => `<div class="member"><span class="em">${esc(e)}</span>${opt(e)}${owner ? `<button class="btn small ghost" data-member-del="${esc(e)}">Remove</button>` : ""}</div>`).join("") : "Only you so far.";
+    const { emails, roles } = await Fb.loadAccess();
+    el.innerHTML = emails.length ? emails.map((e) => `<div class="member"><div class="em"><b>${esc(e)}</b><div class="muted">${esc(permsLabel(normPerms(roles[e])))}</div></div>
+      ${isAdmin() ? `<button class="btn small" data-person-edit="${esc(e)}">Change</button><button class="btn small ghost" data-member-del="${esc(e)}">Remove</button>` : ""}</div>`).join("") : "Only you so far.";
   } catch { el.textContent = "Could not load the member list."; }
 }
-async function memberChange(kind, email, role) {
+/** Add a person, or change what someone can do: Admin, View only, or enter specific funds. */
+async function personDialog(email) {
+  let access; try { access = await Fb.loadAccess(); } catch { return toast("Could not load the member list."); }
+  const cur = email ? normPerms(access.roles[email]) : [];
+  const kind = cur.includes("admin") ? "admin" : cur.some((p) => fundIds().includes(p)) ? "funds" : email ? "view" : "funds";
+  modal(`<h2>${email ? "Change access" : "Add person"}</h2>
+    ${email ? `<div><b>${esc(email)}</b></div>` : `<div class="field"><label class="small" for="pEmail">Google email</label><input id="pEmail" type="email" placeholder="name@gmail.com" autocomplete="off"></div>`}
+    <div class="perm-list" role="radiogroup" aria-label="Access">
+      <label class="perm"><input type="radio" name="pk" value="funds" ${kind === "funds" ? "checked" : ""}><span><b>Enters entries</b><span class="muted">Only for the funds ticked below</span></span></label>
+      <div class="fund-ticks" id="pFunds">${fundIds().map((f) => `<label class="tick"><input type="checkbox" value="${f}" ${cur.includes(f) || (!email && f === "cash" && false) ? "checked" : ""}> ${esc(fundName(f))}</label>`).join("")}</div>
+      <label class="perm"><input type="radio" name="pk" value="view" ${kind === "view" ? "checked" : ""}><span><b>View only</b><span class="muted">Can check everything, cannot change anything (e.g. Pastor)</span></span></label>
+      <label class="perm"><input type="radio" name="pk" value="admin" ${kind === "admin" ? "checked" : ""}><span><b>Admin</b><span class="muted">Can do everything, including adding people</span></span></label>
+    </div>
+    <div class="small" id="pMsg" style="color:var(--out)"></div>
+    <div class="row"><span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn primary" id="pSave">${email ? "Save" : "Add"}</button></div>`, (m) => {
+    const sync = () => { const k = m.querySelector("input[name=pk]:checked").value; $("#pFunds", m).hidden = k !== "funds"; };
+    m.querySelectorAll("input[name=pk]").forEach((r) => r.addEventListener("change", sync)); sync();
+    m.querySelectorAll("#pFunds input").forEach((c) => c.addEventListener("change", () => { m.querySelector("input[name=pk][value=funds]").checked = true; sync(); }));
+    $("#pSave", m).addEventListener("click", async () => {
+      const e = email || String($("#pEmail", m).value || "").trim().toLowerCase();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) return ($("#pMsg", m).textContent = "Enter a valid email address.");
+      const k = m.querySelector("input[name=pk]:checked").value;
+      const funds = [...m.querySelectorAll("#pFunds input:checked")].map((c) => c.value);
+      if (k === "funds" && !funds.length) return ($("#pMsg", m).textContent = "Tick at least one fund, or choose View only.");
+      const perms = k === "admin" ? ["admin"] : k === "view" ? ["view"] : funds;
+      try {
+        const a = await Fb.loadAccess(); const list = a.emails.includes(e) ? [...a.emails] : [...a.emails, e];
+        await Fb.setAccess(list, { ...a.roles, [e]: perms });
+        closeModal(); toast(`${e}: ${permsLabel(perms)}`); loadMembers();
+      } catch (err) { $("#pMsg", m).textContent = /permission/.test((err && err.code) || "") ? "Only an admin can change people." : "Could not save. Check your connection."; }
+    });
+  }, { focus: !email });
+}
+async function memberChange(kind, email) {
   try {
-    const { emails, roles } = await Fb.loadAccess(); const list = [...emails], r = { ...roles };
-    if (kind === "add") {
-      const v = String($("#memberAdd").value || "").trim().toLowerCase();
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) return toast("Enter a valid email address.");
-      if (!list.includes(v)) list.push(v); const nf = $("#memberFund").value; if (nf) r[v] = nf; else delete r[v];
-      await Fb.setAccess(list, r); $("#memberAdd").value = ""; toast(`Added ${v}.`);
-    } else if (kind === "role") { if (role) r[email] = role; else delete r[email]; await Fb.setAccess(list, r); toast(`${email}: ${role ? fundName(role) : "view only"}`); }
-    else { delete r[email]; await Fb.setAccess(list.filter((x) => x !== email), r); toast(`Removed ${email}.`); }
-    loadMembers();
-  } catch (e) { toast(/permission/.test((e && e.code) || "") ? "Only the app owner can change members." : "Could not update members."); loadMembers(); }
+    const { emails, roles } = await Fb.loadAccess(); const r = { ...roles }; delete r[email];
+    await Fb.setAccess(emails.filter((x) => x !== email), r); toast(`Removed ${email}.`); loadMembers();
+  } catch (e) { toast(/permission/.test((e && e.code) || "") ? "Only an admin can change people." : "Could not update members."); }
+}
+function addFund() {
+  const name = titleCase(String(($("#newFund") || {}).value || "").trim()); if (!name) return toast("Type a name for the new fund.");
+  if (fundIds().some((f) => fundName(f).toLowerCase() === name.toLowerCase())) return toast(`${name} already exists.`);
+  let id = name.toLowerCase().replace(/[^a-z0-9]+/g, "") || "fund"; const base = id; let n = 2;
+  while ((state.settings.funds || {})[id] && !(state.settings.funds[id] || {}).removed || id === "cash") id = base + n++;
+  state.settings.funds = { ...(state.settings.funds || {}), [id]: { name, holder: "", counted: "", verified: "", noted: "" } };
+  state.settings.fundOrder = [...fundIds(), id];
+  Store.saveSettings(); render(); toast(`Added ${name}.`);
+}
+function removeFund(f) {
+  if (Object.keys(weeksOf(f)).length) return toast("This fund has reports, so it can't be removed.");
+  confirmDialog(`Remove ${fundName(f)}?`, "It has no reports yet. People assigned to it keep their other permissions.", "Remove", () => {
+    state.settings.funds[f] = { ...fundCfg(f), removed: true }; state.settings.fundOrder = fundIds().filter((x) => x !== f);
+    if (ui.fund === f) ui.fund = "cash"; Store.saveSettings(); render();
+  }, true);
 }
 
 // ---------- dialogs ----------
@@ -1616,7 +1695,8 @@ function giverDialog(id) {
     ${id ? `<div><span class="label">Giving history</span>
       <div class="st-scroll"><table class="st small"><tr class="sec"><td>Sunday</td><td class="a">Tithes</td><td class="a">Offering</td><td class="a">Seed</td><td class="a">Other</td></tr>
       ${hist.map(({ w, r }) => `<tr><td>${fmtDate(w)}</td>${IN_COLS.map(([k]) => `<td class="a">${r[k] ? money(r[k], false) : "–"}</td>`).join("")}</tr>`).join("") || `<tr><td colspan="5" class="muted">No entries yet.</td></tr>`}</table></div></div>` : ""}
-    <div class="row">${id ? `<button class="btn danger small" id="gDel">${used ? "Delete (keeps past entries)" : "Delete"}</button>` : ""}<span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn primary" id="gSave">Save</button></div>`, (m) => {
+    <div class="row">${id && canEditAny() ? `<button class="btn danger small" id="gDel">${used ? "Delete (keeps past entries)" : "Delete"}</button>` : ""}<span class="spacer"></span><button class="btn" data-close>${canEditAny() ? "Cancel" : "Close"}</button>${canEditAny() ? `<button class="btn primary" id="gSave">Save</button>` : ""}</div>`, (m) => {
+    if (!canEditAny()) { m.querySelectorAll("input").forEach((x) => (x.disabled = true)); return; }
     const nameIn = $("#gName", m);
     const warn = () => { const ex = exactGiver(nameIn.value); const s = suggest(nameIn.value, 3).filter((x) => x.g.id !== id);
       $("#gWarn", m).textContent = ex && ex.id !== id ? `“${ex.name}” is already on the list.` : s.length && s[0].score > 0.84 ? `Similar name on file: ${s.map((x) => x.g.name).join(", ")}. Consider merging instead.` : ""; };
@@ -1737,7 +1817,7 @@ function giversDialog() {
     <div class="row">${Object.keys(quick).map((k) => `<button class="btn small" data-gq-range="${k}">${k}</button>`).join("")}</div>
     <div class="grid2"><div class="field"><label class="small" for="gvFrom">From</label><input type="date" id="gvFrom" value="${y}-01-01"></div>
       <div class="field"><label class="small" for="gvTo">To</label><input type="date" id="gvTo" value="${t}"></div></div>
-    <div class="field"><label class="small" for="gvFund">Fund</label><select id="gvFund"><option value="all">All funds</option>${FUND_IDS.map((f) => `<option value="${f}">${esc(fundName(f))}</option>`).join("")}</select></div>
+    <div class="field"><label class="small" for="gvFund">Fund</label><select id="gvFund"><option value="all">All funds</option>${fundIds().map((f) => `<option value="${f}">${esc(fundName(f))}</option>`).join("")}</select></div>
     <div class="small muted" id="gvInfo"></div>
     <div class="row"><span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn primary" id="gvGo">Download</button></div>`, (m) => {
     const info = () => { const r = giversReport($("#gvFrom", m).value, $("#gvTo", m).value, $("#gvFund", m).value);
@@ -1749,7 +1829,7 @@ function giversDialog() {
 }
 function giversReport(from, to, fund) {
   if (from > to) [from, to] = [to, from];
-  const funds = fund === "all" ? FUND_IDS : [fund];
+  const funds = fund === "all" ? fundIds() : [fund];
   const per = {}, lines = []; const days = new Set(); let total = 0;
   for (const f of funds) for (const id of sortedWeekIds(f)) {
     if (id < from || id > to) continue; const w = docFor(f, id); if (!w || w._draft) continue;
@@ -1805,11 +1885,11 @@ function restore(file) {
     try {
       const d = JSON.parse(rd.result); if (!d || typeof d !== "object" || !(d.weeks || d.funds) || !d.givers) throw 0;
       const fundsIn = d.funds || { cash: d.weeks };
-      const n = FUND_IDS.reduce((s, f) => s + Object.keys(fundsIn[f] || {}).length, 0);
+      const n = fundIds().reduce((s, f) => s + Object.keys(fundsIn[f] || {}).length, 0);
       confirmDialog("Restore this backup?", `It has ${Object.keys(d.givers).length} givers and ${n} weekly reports. Matching records here are replaced.`, "Restore", () => {
         state.settings = mergeSettings(d.settings); Store.saveSettings();
         Object.values(d.givers).forEach((g) => Store.saveGiver(g));
-        for (const f of FUND_IDS) Object.values(fundsIn[f] || {}).forEach((w) => { w.fund = f; Store.saveWeek(fixWeek(w)); });
+        for (const f of fundIds()) Object.values(fundsIn[f] || {}).forEach((w) => { w.fund = f; Store.saveWeek(fixWeek(w)); });
         render(); toast("Backup restored.");
       });
     } catch { toast("That file is not a ledger backup."); }
@@ -1818,7 +1898,7 @@ function restore(file) {
 }
 function wipeAll() {
   Object.keys(state.givers).forEach((id) => Store.deleteGiver(id));
-  for (const f of FUND_IDS) Object.keys(weeksOf(f)).forEach((id) => Store.deleteWeek(id, f));
+  for (const f of fundIds()) Object.keys(weeksOf(f)).forEach((id) => Store.deleteWeek(id, f));
   state.settings = clone(DEFAULT_SETTINGS); Store.saveSettings(); Store.saveLocal();
   ui.weekId = null; go("home"); toast("All data erased.");
 }
@@ -1996,7 +2076,7 @@ async function uploadAllNow(mcp) {
 }
 const saveWeekToDrive = (w) => driveRun("Uploading to Google Drive", async (mcp) => { await uploadWeekNow(mcp, w); await uploadAllNow(mcp); return `Saved ${weekFileName(w)} to Google Drive.`; });
 const syncAllToDrive = () => driveRun("Uploading to Google Drive", async (mcp) => {
-  const todo = FUND_IDS.filter(canEditFund).flatMap((f) => sortedWeekIds(f).map((id) => docFor(f, id))).filter((w) => w.status === "submitted" && (!w.driveFileId || w.driveHash !== weekHash(w)));
+  const todo = fundIds().filter(canEditFund).flatMap((f) => sortedWeekIds(f).map((id) => docFor(f, id))).filter((w) => w.status === "submitted" && (!w.driveFileId || w.driveHash !== weekHash(w)));
   let i = 0;
   for (const w of todo) { setDriveStatus(`Uploading ${++i} of ${todo.length + 1}…`); await uploadWeekNow(mcp, w); }
   setDriveStatus(`Uploading ${todo.length + 1} of ${todo.length + 1}…`); await uploadAllNow(mcp);
@@ -2225,7 +2305,7 @@ function loadSample() {
 // ---------- boot ----------
 (async function boot() {
   await Store.init();
-  if (FUND_IDS.includes(myRole())) ui.fund = myRole();
+  { const f = myPerms().find((p) => fundIds().includes(p)); if (f) ui.fund = f; else if (!isAdmin()) { ui.tab = "sum"; ui.sumAll = true; } }
   getMcp().then((m) => { ui.hasDrive = !!m; if (m) requestRender(); });
   const hash = (location.hash || "").slice(1);
   if (["home", "report", "givers", "settings"].includes(hash)) ui.view = hash;

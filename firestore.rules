@@ -1,8 +1,8 @@
 rules_version = '2';
-// Who can use the ledger:
-//  - the OWNER (below) can see and edit everything, and manages the member list
-//  - members (access/members.emails) can see everything; each can edit only the fund the owner
-//    assigned them in access/members.roles ("cash" or "online")
+// Who can use the ledger (people are managed in the app: Settings → Account & members):
+//  - OWNER (below) and anyone given "admin": see and change everything, including people
+//  - people given one or more funds (e.g. ["cash"], ["online"]): see everything, change only those funds
+//  - people given "view": see everything, change nothing
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() {
@@ -16,17 +16,33 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/access/members)
         && email() in access().emails);
     }
-    function canEditFund(fund) {
-      return isOwner() || (isMember() && access().get('roles', {}).get(email(), '') == fund);
+    // a person's permissions as a list (older lists stored one fund as text)
+    function perms() {
+      let r = access().get('roles', {}).get(email(), []);
+      return r is list ? r : [r];
+    }
+    function isAdmin() { return isOwner() || (isMember() && ('admin' in perms() || 'all' in perms())); }
+    function canEditFund(fund) { return isAdmin() || (isMember() && fund in perms()); }
+    // enters at least one fund (not view-only)
+    function isEditor() {
+      return isAdmin() || (isMember() && perms().size() > 0 && !perms().hasAll(['view']) && !(perms().size() == 1 && perms()[0] == 'none'));
     }
 
     match /access/members {
       allow read: if isMember();
-      allow write: if isOwner() && request.resource.data.keys().hasOnly(['emails', 'roles'])
-                   && request.resource.data.emails is list && request.resource.data.emails.size() <= 50;
+      allow write: if isAdmin() && request.resource.data.keys().hasOnly(['emails', 'roles'])
+                   && request.resource.data.emails is list && request.resource.data.emails.size() <= 100;
     }
-    match /settings/{id} { allow read, write: if isMember(); }
-    match /givers/{id}   { allow read, write: if isMember(); }
+    match /settings/{id} {
+      allow read: if isMember();
+      // admins change anything; fund people may only update Google Drive bookkeeping
+      allow write: if isAdmin() || (isEditor() && resource != null && request.resource.data.diff(resource.data).affectedKeys()
+        .hasOnly(['driveAllFileId', 'driveAllAt', 'driveWeeklyFolder', 'driveWeeklyParent', 'driveAppFileId', 'driveBackupFileId', 'driveAppAt']));
+    }
+    match /givers/{id} {
+      allow read: if isMember();
+      allow write: if isEditor();
+    }
     // Cash fund reports
     match /weeks/{id} {
       allow read: if isMember();
