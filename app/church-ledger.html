@@ -402,7 +402,7 @@ const canEditAny = () => isAdmin() || myPerms().some((p) => fundIds().includes(p
 /** Old member lists stored one fund as text; new ones store a list. */
 const normPerms = (r) => (Array.isArray(r) ? r : r === "all" ? ["admin"] : r ? [r] : []);
 function permsLabel(perms) {
-  if (perms.includes("admin")) return "Admin · can do everything";
+  if (perms.includes("admin")) return "Admin";
   const f = perms.filter((p) => fundIds().includes(p));
   return f.length ? `Enters ${f.map(fundName).join(", ")}` : "View only";
 }
@@ -1740,7 +1740,7 @@ async function personDialog(email) {
       <label class="perm"><input type="radio" name="pk" value="funds" ${kind === "funds" ? "checked" : ""}><span><b>Enters entries</b><span class="muted">Only for the funds ticked below</span></span></label>
       <div class="fund-ticks" id="pFunds">${fundIds().map((f) => `<label class="tick"><input type="checkbox" value="${f}" ${cur.includes(f) || (!email && f === "cash" && false) ? "checked" : ""}> ${esc(fundName(f))}</label>`).join("")}</div>
       <label class="perm"><input type="radio" name="pk" value="view" ${kind === "view" ? "checked" : ""}><span><b>View only</b><span class="muted">Can check everything, cannot change anything (e.g. Pastor)</span></span></label>
-      <label class="perm"><input type="radio" name="pk" value="admin" ${kind === "admin" ? "checked" : ""}><span><b>Admin</b><span class="muted">Can do everything, including adding people</span></span></label>
+      <label class="perm"><input type="radio" name="pk" value="admin" ${kind === "admin" ? "checked" : ""}><span><b>Admin</b></span></label>
     </div>
     <div class="small" id="pMsg" style="color:var(--out)"></div>
     <div class="row"><span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn primary" id="pSave">${email ? "Save" : "Add"}</button></div>`, (m) => {
