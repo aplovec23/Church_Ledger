@@ -117,6 +117,7 @@ main > *, .sheet-box > *, .statement > * { min-width: 0; }
 .week-item .amt { font-family: var(--f-num); font-variant-numeric: tabular-nums; text-align: right; font-size: .95rem; }
 .wk-date { font-weight: 600; font-size: 1.05rem; margin-bottom: 4px; }
 .big-actions .btn { flex: 1 1 140px; }
+.seg { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
 .btn.pick { flex-direction: column; gap: 2px; min-height: 64px; font-size: 1.1rem; }
 .grand { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 10px; background: var(--in-soft); color: var(--in); font-size: 1.1rem; }
@@ -767,7 +768,7 @@ function viewHome() {
   ${prevOpen.length ? `<div class="panel" style="border-color:var(--warn)"><b style="color:var(--warn)">Not submitted yet</b>
     ${prevOpen.map((id) => `<div class="row"><span>${fmtDate(id)}</span><span class="spacer"></span><button class="btn small" data-open-week="${id}" data-tab="sum">Finish</button></div>`).join("")}</div>` : ""}
   <section class="panel"><div class="row"><h2 style="flex:1">Reports</h2></div>
-    <div class="row big-actions"><button class="btn primary" data-action="add-past">+ Add past Sunday</button><button class="btn" data-action="xlsx-range">Download Excel</button></div>
+    <div class="row big-actions"><button class="btn primary" data-action="add-past">+ Add past Sunday</button><button class="btn" data-action="xlsx-range">Download</button></div>
     <div class="weeks">${list}</div>
     ${allIds.length > 6 ? `<button class="btn ghost" data-action="toggle-all">${ui.showAll ? "Show less" : `Show all (${allIds.length})`}</button>` : ""}</section>`;
 }
@@ -796,20 +797,97 @@ function rangeDialog(defaultId) {
   const d = defaultId && ids.includes(defaultId) ? defaultId : last;
   const yr = String(new Date().getFullYear());
   const quick = { "This week": [d, d], "Last 4": [ids[Math.max(0, ids.length - 4)], last], "This year": [ids.find((x) => x.startsWith(yr)) || first, last], "All": [first, last] };
-  modal(`<h2>Download Excel</h2>
-    <div class="row">${Object.keys(quick).map((k) => `<button class="btn small" data-quick="${k}">${k}</button>`).join("")}</div>
-    <div class="grid2"><div class="field"><label class="small" for="rgFrom">From</label><select id="rgFrom">${opts(d)}</select></div>
-      <div class="field"><label class="small" for="rgTo">To</label><select id="rgTo">${opts(d)}</select></div></div>
+  let kind = ui.dlKind || "xlsx";
+  modal(`<h2>Download</h2>
+    <div class="seg" role="radiogroup" aria-label="File type">
+      <button class="btn" data-kind="xlsx" role="radio">Excel</button><button class="btn" data-kind="jpg" role="radio">Image (JPEG)</button></div>
+    <div class="row" id="rgQuick">${Object.keys(quick).map((k) => `<button class="btn small" data-quick="${k}">${k}</button>`).join("")}</div>
+    <div class="grid2"><div class="field"><label class="small" for="rgFrom" id="rgFromLbl">From</label><select id="rgFrom">${opts(d)}</select></div>
+      <div class="field" id="rgToBox"><label class="small" for="rgTo">To</label><select id="rgTo">${opts(d)}</select></div></div>
     <div class="small muted" id="rgInfo"></div>
     <div class="row"><span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn primary" id="rgGo">Download</button></div>`, (m) => {
     const from = $("#rgFrom", m), to = $("#rgTo", m);
-    const pick = () => { let a = from.value, b = to.value; if (a > b) [a, b] = [b, a]; return ids.filter((x) => x >= a && x <= b); };
-    const info = () => { const n = pick().length; $("#rgInfo", m).textContent = `${n} Sunday${n === 1 ? "" : "s"}`; };
-    from.onchange = info; to.onchange = info; info();
+    const pick = () => { if (kind === "jpg") return [from.value]; let a = from.value, b = to.value; if (a > b) [a, b] = [b, a]; return ids.filter((x) => x >= a && x <= b); };
+    const info = () => { const n = pick().length; $("#rgInfo", m).textContent = kind === "jpg" ? "One picture of this Sunday's statement" : `${n} Sunday${n === 1 ? "" : "s"}`; };
+    const setKind = (k) => {
+      kind = k; ui.dlKind = k;
+      m.querySelectorAll("[data-kind]").forEach((b) => { const on = b.dataset.kind === k; b.classList.toggle("primary", on); b.setAttribute("aria-checked", on); });
+      $("#rgToBox", m).hidden = k === "jpg"; $("#rgQuick", m).hidden = k === "jpg";
+      $("#rgFromLbl", m).textContent = k === "jpg" ? "Sunday" : "From"; info();
+    };
+    m.querySelectorAll("[data-kind]").forEach((b) => b.addEventListener("click", () => setKind(b.dataset.kind)));
+    from.onchange = info; to.onchange = info; setKind(kind);
     m.querySelectorAll("[data-quick]").forEach((b) => b.addEventListener("click", () => { const [a, z] = quick[b.dataset.quick]; from.value = a; to.value = z; info(); }));
-    $("#rgGo", m).addEventListener("click", () => { const sel = pick(); closeModal(); exportRange(sel); });
-  });
+    $("#rgGo", m).addEventListener("click", () => { const sel = pick(); closeModal(); kind === "jpg" ? exportImage(state.weeks[sel[0]]) : exportRange(sel); });
+  }, { focus: false });
 }
+
+/** Draws one Sunday's statement as a JPEG picture (for sharing in chats). */
+async function statementImage(w) {
+  try { await document.fonts.ready; } catch {}
+  const t = weekTotals(w), R = statementRows(w, t);
+  const givers = w.cashIn.filter((r) => rowTotal(r) > 0).map((r) => ({ name: (r.giverId && state.givers[r.giverId]?.name) || r.name || "No Name", r }));
+  if (t.noNameTotal) givers.push({ name: "No Name", r: w.noName });
+  const W = 1080, P = 56, IW = W - P * 2, sans = '"IBM Plex Sans", "Segoe UI", system-ui, sans-serif', mono = '"IBM Plex Mono", ui-monospace, Menlo, monospace';
+  const rowH = (k) => (k === "sec" ? 46 : k === "grand" ? 64 : 44);
+  let H = P + 150 + R.reduce((s, [, , k]) => s + rowH(k), 0) + 40;
+  if (givers.length) H += 60 + 40 + givers.length * 38 + 30;
+  H += 150 + P;
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const g = c.getContext("2d");
+  const ink = "#1d2230", muted = "#5f6676", line = "#d9dde5", band = "#eef0f4", accent = "#7a2338", red = "#a3361f";
+  g.fillStyle = "#ffffff"; g.fillRect(0, 0, W, H);
+  const fit = (s, max) => { s = String(s); if (g.measureText(s).width <= max) return s; while (s.length > 1 && g.measureText(s + "…").width > max) s = s.slice(0, -1); return s + "…"; };
+  const text = (s, x, y, font, color = ink, align = "left", max = IW) => { g.font = font; g.fillStyle = color; g.textAlign = align; g.fillText(fit(s, max), x, y); };
+  let y = P;
+  // header
+  g.fillStyle = accent; g.fillRect(0, 0, W, 10);
+  text(state.settings.churchName || "Church", W / 2, y + 40, `700 40px ${sans}`, ink, "center");
+  text("STATEMENT OF ACCOUNT", W / 2, y + 82, `600 22px ${sans}`, muted, "center");
+  text(`Sunday Service · ${fmtDate(w.id, { month: "long", day: "numeric", year: "numeric" })}`, W / 2, y + 118, `400 26px ${sans}`, ink, "center");
+  y += 140; g.fillStyle = ink; g.fillRect(P, y, IW, 3); y += 10;
+  // statement lines
+  for (const [label, amt, k] of R) {
+    const h = rowH(k);
+    if (k === "sec") { g.fillStyle = band; g.fillRect(P, y, IW, h); text(label.toUpperCase(), P + 14, y + 30, `700 20px ${sans}`, muted); y += h; continue; }
+    if (k === "sub") { g.fillStyle = line; g.fillRect(P, y, IW, 2); }
+    if (k === "grand") { g.fillStyle = ink; g.fillRect(P, y, IW, 3); g.fillRect(P, y + h - 4, IW, 2); g.fillRect(P, y + h - 9, IW, 2); }
+    const big = k === "grand" ? 32 : 26, wt = k === "item" ? 400 : 700;
+    const amtStr = money(amt);
+    g.font = `${wt} ${big}px ${mono}`; const aw = g.measureText(amtStr).width;
+    text(label, P + (k === "item" ? 30 : 14), y + h / 2 + big / 3, `${wt} ${big}px ${sans}`, ink, "left", IW - aw - 60);
+    text(amtStr, P + IW - 14, y + h / 2 + big / 3, `${wt} ${big}px ${mono}`, amt < 0 ? red : ink, "right");
+    y += h;
+  }
+  y += 40;
+  // givers table
+  if (givers.length) {
+    text("SUNDAY GIVERS", P, y + 30, `700 22px ${sans}`, muted); y += 60;
+    const cols = [["Name", 230], ...IN_COLS.map(([, l]) => [l === "Ministry Support" ? "Ministry" : l, (IW - 230 - 138) / IN_COLS.length]), ["Total", 138]];
+    let x = P; g.fillStyle = band; g.fillRect(P, y, IW, 40);
+    cols.forEach(([l, cw], i) => { text(l, i ? x + cw - 10 : x + 10, y + 27, `700 19px ${sans}`, ink, i ? "right" : "left", cw - 16); x += cw; }); y += 40;
+    givers.forEach(({ name, r }, n) => {
+      if (n % 2) { g.fillStyle = "#f7f8fa"; g.fillRect(P, y, IW, 38); }
+      let x = P; const vals = [name, ...IN_COLS.map(([k]) => (r[k] ? money(r[k], false) : "–")), money(rowTotal(r), false)];
+      vals.forEach((v, i) => { const cw = cols[i][1]; text(v, i ? x + cw - 8 : x + 10, y + 26, `${i === vals.length - 1 ? 700 : 400} ${i ? 18 : 20}px ${i ? mono : sans}`, ink, i ? "right" : "left", cw - 16); x += cw; });
+      y += 38;
+    });
+    y += 30;
+  }
+  // signatures
+  const sig = [["Prepared by", w.preparedBy], ["Counted / Verified by", w.countedBy], ["Noted / Approved by", w.approvedBy]];
+  const sw = (IW - 40) / 3;
+  sig.forEach(([l, v], i) => { const x = P + i * (sw + 20); y; g.fillStyle = ink; g.fillRect(x, y + 70, sw, 2);
+    text(v || "", x + sw / 2, y + 60, `600 22px ${sans}`, ink, "center", sw); text(l, x + sw / 2, y + 100, `400 18px ${sans}`, muted, "center", sw); });
+  return new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.92));
+}
+async function exportImage(w) {
+  if (!w) return;
+  const blob = await statementImage(w);
+  if (!blob) return toast("Could not make the picture.");
+  saveFile(`${fileBase()}-Statement-${w.id}.jpg`, blob);
+}
+
 function exportRange(sel) {
   if (!window.XLSX) return toast("Excel could not load. Check your internet.");
   if (!sel.length) return;
@@ -843,7 +921,7 @@ function viewReport() {
     <div class="row">
       <button class="btn" data-week-nav="${ids[i - 1] || ""}" ${i > 0 ? "" : "disabled"} aria-label="Previous Sunday">‹</button>
       <button class="btn" data-week-nav="${ids[i + 1] || ""}" ${i < ids.length - 1 ? "" : "disabled"} aria-label="Next Sunday">›</button>
-      <button class="btn primary" data-action="xlsx">Excel</button>
+      <button class="btn primary" data-action="xlsx">Download</button>
       ${ui.hasDrive ? `<button class="btn small" data-action="drive-week">${w.driveFileId ? (w.driveHash === weekHash(w) ? "✓ In Drive" : "Update Drive") : "To Drive"}</button>` : ""}
     </div>
   </section>
@@ -997,7 +1075,7 @@ function sheetSummary(w, locked) {
       <div><span class="line">${esc(w.approvedBy || "")}</span><span>Noted / Approved by · Pastor</span></div>
     </div>
   </div>
-  <div class="row"><button class="btn primary" data-action="xlsx">Download Excel (.xlsx)</button>
+  <div class="row"><button class="btn primary" data-action="xlsx">Download</button>
     ${locked ? `<button class="btn" data-action="reopen">Reopen to edit</button>` : `<button class="btn" data-action="submit">Submit report</button>`}
     <span class="spacer"></span>${locked ? "" : `<button class="btn danger small" data-action="del-week">Delete this report</button>`}</div>`;
 }
