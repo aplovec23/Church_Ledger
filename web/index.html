@@ -1305,14 +1305,45 @@ function chartShares(items, color, C, W = 640) {
     s += `<text x="${W}" y="${yy + 21}" text-anchor="end" font-size="13" ${fill(C.ink)}><tspan font-weight="700">${svgEsc(money(it.v, false))}</tspan><tspan ${fill(C.muted)}> ${pct(it.v, total)}</tspan></text></g>`; });
   return s + "</svg>";
 }
+/** Donut (pie) for part-to-whole: at most 6 slices (top 5 + "All other"), legend with amount and share. */
+function chartPie(items, C, W = 640) {
+  items = items.filter((x) => x.v > 0).sort((a, b) => b.v - a.v);
+  if (items.length > 6) { const rest = items.slice(5).reduce((a, x) => a + x.v, 0); items = [...items.slice(0, 5), { label: "All other", v: rest }]; }
+  const total = items.reduce((a, x) => a + x.v, 0);
+  const wide = W >= 520, D = wide ? 210 : Math.min(230, W - 20), R = D / 2, r = R * 0.58, rowH = 30;
+  const lx = wide ? D + 28 : 0, ly = wide ? Math.max(0, (D - items.length * rowH) / 2) : D + 18;
+  const H = wide ? Math.max(D, items.length * rowH) + 8 : D + 18 + items.length * rowH + 4;
+  const cx = wide ? R : W / 2, cy = R + 2;
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="100%" role="img" font-family='${FONT}'><rect x="0" y="0" width="${W}" height="${H}" ${fill(C.surface)}/>`;
+  if (!total) return s + `<text x="0" y="22" font-size="13" ${fill(C.muted)}>None in this period</text></svg>`;
+  const pt = (a, rad) => [cx + rad * Math.sin(a), cy - rad * Math.cos(a)];
+  const arc = (a0, a1) => { const big = a1 - a0 > Math.PI ? 1 : 0; const [x0, y0] = pt(a0, R), [x1, y1] = pt(a1, R), [x2, y2] = pt(a1, r), [x3, y3] = pt(a0, r);
+    return `M${x0},${y0}A${R},${R} 0 ${big} 1 ${x1},${y1}L${x2},${y2}A${r},${r} 0 ${big} 0 ${x3},${y3}Z`; };
+  let a = 0;
+  items.forEach((it, i) => {
+    const col = C.cat[i % 8], frac = it.v / total, tip = `${it.label}: ${money(it.v)} (${pct(it.v, total)})`;
+    const a1 = a + frac * 2 * Math.PI;
+    const d = frac >= 0.9999 ? arc(0, Math.PI) + arc(Math.PI, 2 * Math.PI - 1e-6) : arc(a, a1);
+    s += `<g data-tip="${svgEsc(tip)}"><title>${svgEsc(tip)}</title><path d="${d}" style="fill:${col};stroke:${C.surface}" stroke-width="2" stroke-linejoin="round"/></g>`;
+    if (frac >= 0.08) { const [tx, ty] = pt((a + a1) / 2, (R + r) / 2); s += `<text x="${tx}" y="${ty + 4}" text-anchor="middle" font-size="12" font-weight="700" style="fill:#fff;paint-order:stroke;stroke:rgba(0,0,0,.35);stroke-width:2px" pointer-events="none">${Math.round(frac * 100)}%</text>`; }
+    a = a1;
+  });
+  s += `<text x="${cx}" y="${cy - 4}" text-anchor="middle" font-size="11" ${fill(C.muted)}>Total</text><text x="${cx}" y="${cy + 14}" text-anchor="middle" font-size="${R > 95 ? 15 : 13}" font-weight="700" ${fill(C.ink)}>₱${kfmt(total)}</text>`;
+  const lw = W - lx;
+  items.forEach((it, i) => { const y = ly + i * rowH, tip = `${it.label}: ${money(it.v)} (${pct(it.v, total)})`;
+    const maxCh = Math.floor((lw - 150) / 7.2), lbl = it.label.length > maxCh ? it.label.slice(0, Math.max(4, maxCh - 1)) + "…" : it.label;
+    s += `<g data-tip="${svgEsc(tip)}"><title>${svgEsc(tip)}</title><rect x="${lx}" y="${y}" width="${lw}" height="${rowH}" fill="transparent"/><rect x="${lx}" y="${y + 9}" width="12" height="12" rx="3" ${fill(C.cat[i % 8])}/>`;
+    s += `<text x="${lx + 18}" y="${y + 19}" font-size="13" ${fill(C.ink)}>${svgEsc(lbl)}</text><text x="${W}" y="${y + 19}" text-anchor="end" font-size="13" ${fill(C.ink)}><tspan font-weight="700">${svgEsc(money(it.v, false))}</tspan><tspan ${fill(C.muted)}> ${pct(it.v, total)}</tspan></text></g>`; });
+  return s + "</svg>";
+}
 function periodCharts(md, C, W = 640) {
   const tbl = periodTable(md);
   const pts = md.weeks.map(({ id, t }) => ({ label: fmtDate(id), short: fmtDate(id, { month: "short", day: "numeric" }), v: t.end }));
   const out = [
     [md.per.kind === "month" ? "Cash in and out per Sunday" : "Cash in and out per month", chartInOut(tbl, C, W)],
     [md.fund === "all" ? "Total funds after each Sunday" : "Balance after each Sunday", chartBalance(pts, C, W)],
-    ["Where giving came from", chartShares([...IN_COLS.slice(0, 4).map(([k, l]) => ({ label: l, v: md.s.col[k] || 0 })), ...(Object.keys(md.s.otherBy).length ? Object.entries(md.s.otherBy).map(([k, v]) => ({ label: `Others · ${k}`, v })) : [{ label: "Others", v: md.s.col.other || 0 }])], C.in, C, W)],
-    ["Where money went", chartShares(Object.entries(md.s.byAccount).map(([k, v]) => ({ label: k, v })), C.out, C, W)],
+    ["Where giving came from", chartPie([...IN_COLS.slice(0, 4).map(([k, l]) => ({ label: l, v: md.s.col[k] || 0 })), ...(Object.keys(md.s.otherBy).length ? Object.entries(md.s.otherBy).map(([k, v]) => ({ label: `Others · ${k}`, v })) : [{ label: "Others", v: md.s.col.other || 0 }])], C, W)],
+    ["Where money went", chartPie(Object.entries(md.s.byAccount).map(([k, v]) => ({ label: k, v })), C, W)],
   ];
   if (md.fund === "all" && fundIds().length > 1) out.push(["Cash in by fund", chartShares(fundIds().map((f, i) => ({ label: fundName(f), v: md.s.byFund[f].in, color: C.cat[i % 8] })), C.in, C, W)]);
   return out;
