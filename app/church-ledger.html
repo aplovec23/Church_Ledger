@@ -1503,7 +1503,7 @@ function viewSettings() {
     ${isAdmin() ? `<button class="btn primary" data-action="person-add">+ Add person</button>` : ""}
   </section>` : ""}
   ${isAdmin() ? `<section class="panel"><h3>Import your Excel statements</h3>
-    <div class="small muted">Upload the “Statements of Accounts per Service” workbook (one tab per service). Every tab becomes a weekly report, and the names become the givers list.</div>
+    <div class="small muted">Upload the “Statements of Accounts per Service” workbook (one tab per service). Every tab becomes a weekly report, and the names become the givers list. A ledger tab (Date, Description, In, Out), like a GCash record, goes into a fund you choose.</div>
     <div class="row"><label class="btn" for="stmtFile">Upload statements (.xlsx)</label><input type="file" id="stmtFile" accept=".xlsx,.xls" hidden>
       <button class="btn" data-action="export-all">Download all statements (.xlsx)</button></div>
   </section>` : ""}
@@ -1950,6 +1950,7 @@ function readImportFile(file) {
     if (!window.XLSX) { info.textContent = "Excel reader not loaded. Upload a CSV instead."; return; }
     rd.onload = () => { const wb = XLSX.read(rd.result, { type: "array", cellDates: true });
       if (isStatementsWorkbook(wb)) { closeModal(); return statementsImportDialog(wb, file.name); }
+      if (ledgerSheets(wb).length) { closeModal(); return ledgerImportDialog(wb, file.name); }
       const ws = wb.Sheets[wb.SheetNames[0]]; finish(XLSX.utils.sheet_to_json(ws, { header: 1, blankrows: false })); };
     rd.readAsArrayBuffer(file);
   } else {
@@ -2424,8 +2425,165 @@ function statementsImportDialog(wb, fileName) {
 function readStatementsFile(file) {
   if (!window.XLSX) return toast("The Excel library did not load. Check your internet connection.");
   const rd = new FileReader();
-  rd.onload = () => { try { const wb = XLSX.read(rd.result, { type: "array", cellDates: true }); statementsImportDialog(wb, file.name); } catch { toast("Could not read that file. Upload an .xlsx workbook."); } };
+  rd.onload = () => { let wb; try { wb = XLSX.read(rd.result, { type: "array", cellDates: true }); } catch { return toast("Could not read that file. Upload an .xlsx workbook."); }
+    if (!isStatementsWorkbook(wb) && ledgerSheets(wb).length) return ledgerImportDialog(wb, file.name);
+    statementsImportDialog(wb, file.name); };
   rd.readAsArrayBuffer(file);
+}
+
+// ---------- import a running ledger (Date · Description · In · Out · Remaining), e.g. a GCash statement ----------
+/** Tabs laid out as a running ledger with Date / Description / In / Out columns. */
+function ledgerSheets(wb) {
+  const out = [];
+  for (const nm of wb.SheetNames) {
+    const R = sheetRows(wb.Sheets[nm]);
+    const hi = R.slice(0, 15).findIndex((r) => { const h = r.map((c) => String(c ?? "").trim().toLowerCase()); return h.includes("date") && h.includes("description") && h.includes("in") && h.includes("out"); });
+    if (hi < 0) continue;
+    const h = R[hi].map((c) => String(c ?? "").trim().toLowerCase());
+    const title = R.slice(0, hi).flat().filter((c) => typeof c === "string").join(" ");
+    out.push({ nm, R, hi, col: { date: h.indexOf("date"), desc: h.indexOf("description"), in: h.indexOf("in"), out: h.indexOf("out"), rem: h.indexOf("remaining") }, title });
+  }
+  return out;
+}
+function ledgerDate(v, yr) {
+  if (v instanceof Date && !isNaN(v)) return xlDate(v);
+  if (typeof v === "number" && v > 20000 && v < 80000) return iso(new Date(Math.round((v - 25569) * 864e5) + new Date().getTimezoneOffset() * 6e4 + 12 * 36e5));
+  const s = String(v || "").trim(); if (!s) return null;
+  let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s); if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  m = /^(\d{1,2})[-\s\/.]*([a-z]{3,})\.?[-\s\/.,]*(\d{4})?$/i.exec(s);
+  if (m && MONTHS[m[2].slice(0, 3).toLowerCase()] != null) return iso(new Date(+(m[3] || yr), MONTHS[m[2].slice(0, 3).toLowerCase()], +m[1]));
+  return dateFromText(s, yr);
+}
+/** Best existing giver for a name: exact or alias match, else the only giver whose name words all appear in it (or the reverse). Middle initials are ignored. */
+function matchGiver(name) {
+  const ex = exactGiver(name); if (ex) return ex;
+  const words = (n) => normName(n).split(" ").filter((x) => x.length > 1);
+  const t = words(name); if (!t.length) return null;
+  const fits = (u) => { if (!u.length) return false; const [S, L] = t.length <= u.length ? [t, u] : [u, t]; return S.every((a) => L.includes(a)) && (S.length >= 2 || S[0].length >= 4); };
+  const hits = Object.values(state.givers).filter((g) => giverNames(g).some((n) => fits(words(n))));
+  return hits.length === 1 ? hits[0] : null;
+}
+function ledgerAccount(d) {
+  d = String(d || "").toLowerCase();
+  if (/tithe of tithes|\btot\b/.test(d)) return "Remittance (Tithe of Tithes / Mother Church)";
+  if (/repair|maint/.test(d)) return "Repairs & Maintenance";
+  return guessAccount(d);
+}
+/** Reads one ledger tab into weekly reports (Monday–Sunday) for a fund. */
+function parseLedger(sh, fund) {
+  const { R, hi, col } = sh; const yr = +((/\b(20\d\d)\b/.exec(sh.title) || [])[1] || new Date().getFullYear());
+  const amt = (v) => (typeof v === "number" && isFinite(v) ? Math.round(v * 100) : typeof v === "string" && /^[\d,.\s]+$/.test(v.trim()) && v.trim() ? Math.round(parseFloat(v.replace(/,/g, "")) * 100) : 0);
+  const tx = [], notes = []; let opening = null, lastRem = null, lastDate = null;
+  for (let i = hi + 1; i < R.length; i++) {
+    const r = R[i]; const desc = String(r[col.desc] ?? "").replace(/\s+/g, " ").trim();
+    const inn = amt(r[col.in]), out = amt(r[col.out]);
+    if (!desc && !inn && !out) continue;
+    const d = ledgerDate(r[col.date], yr);
+    if (!d) { notes.push(`Row ${i + 1} skipped (no date): ${desc}`); continue; }
+    if (col.rem >= 0 && typeof r[col.rem] === "number") lastRem = Math.round(r[col.rem] * 100);
+    lastDate = d;
+    if (/opening balance/i.test(desc)) { opening = inn - out; continue; }
+    tx.push({ row: i + 1, d, desc, inn, out });
+  }
+  // A move out and back in of the same amount in the same week cancels out (it never reached the other fund's books).
+  const isTr = (x) => /transfer/i.test(x.desc);
+  for (const a of tx) if (isTr(a) && a.out && !a.skip) {
+    const b = tx.find((x) => !x.skip && x !== a && isTr(x) && x.inn === a.out && sundayOf(x.d) === sundayOf(a.d));
+    if (b) { a.skip = b.skip = true; a.note = `${money(a.out)} moved out (${fmtDate(a.d, { month: "short", day: "numeric" })}: ${a.desc}) and back in (${fmtDate(b.d, { month: "short", day: "numeric" })}: ${b.desc}); no net change.`; }
+  }
+  const weeks = {}, names = {};
+  const wk = (d) => { const id = sundayOf(d); return weeks[id] || (weeks[id] = Object.assign(newWeek(id, fund), { status: "submitted", submittedAt: Date.now(), importedFrom: [sh.nm], _rows: {}, _notes: [] })); };
+  const short = (d) => fmtDate(d, { month: "short", day: "numeric" });
+  for (const x of tx) {
+    const w = wk(x.d);
+    if (x.skip) { if (x.note) w._notes.push(x.note); continue; }
+    if (x.out) {
+      if (isTr(x)) { w.transfers.push({ id: uid("t"), date: x.d, amount: x.out, to: "cash", note: x.desc }); continue; }
+      w.cashOut.push({ id: uid("x"), date: x.d, voucher: "", ref: "", description: x.desc, account: ledgerAccount(x.desc), receivedBy: "", amount: x.out });
+    }
+    if (x.inn) {
+      if (isTr(x)) { w._notes.push(`${money(x.inn)} received on ${short(x.d)} (${x.desc}) is counted under Others.`); }
+      const k = isTr(x) ? "other" : /tith/i.test(x.desc) ? "tithe" : /of+e?r+ing|offer/i.test(x.desc) ? "offering" : /sow|seed/i.test(x.desc) ? "seed" : "other";
+      let nm = x.desc.replace(/\btithes?\b|\bof+e?r+ings?\b/gi, " ").replace(/^[\s\-–:,.]+|[\s\-–:,]+$/g, "").replace(/\s+/g, " ").trim();
+      const unknown = !nm || /^unknown\b/i.test(nm) || /\*/.test(nm) || isTr(x);
+      if (unknown) {
+        w.noName[k] = (w.noName[k] || 0) + x.inn;
+        if (k === "other") w.noName.otherNote = x.desc;
+        if (!isTr(x)) w._notes.push(`No Name: ${x.desc} ${money(x.inn)} (${short(x.d)})`);
+        continue;
+      }
+      names[nm] = (names[nm] || 0) + 1;
+      const row = w._rows[nm] || (w._rows[nm] = { id: uid("r"), giverId: null, name: nm, tithe: 0, offering: 0, seed: 0, ministry: 0, other: 0, otherNote: "", ref: "", _dates: [] });
+      row[k] += x.inn; if (k === "other") row.otherNote = x.desc;
+      if (!row._dates.includes(x.d)) row._dates.push(x.d);
+    }
+  }
+  const ids = Object.keys(weeks).sort();
+  for (const id of ids) { const w = weeks[id];
+    w.cashIn = Object.values(w._rows).map((r) => { r.ref = r._dates.map(short).join(", "); delete r._dates; return r; });
+    w.notes = w._notes.join(" · "); delete w._rows; delete w._notes; }
+  if (ids.length && opening != null) weeks[ids[0]].beginOverride = opening;
+  return { weeks, ids, names, notes, opening, lastRem, lastDate, count: tx.length };
+}
+function applyLedgerImport(p, fund) {
+  // match names to givers on file; group the rest by spelling
+  const map = {}; const rest = {}; let added = 0;
+  for (const n of Object.keys(p.names)) { const g = matchGiver(n); if (g) map[n] = g; else rest[n] = p.names[n]; }
+  for (const gr of groupNames(rest)) {
+    let g = gr.all.map(matchGiver).find(Boolean);
+    if (!g) { g = { id: uid("g"), name: gr.name, aliases: [], contact: "", notes: "", createdAt: Date.now() }; added++; }
+    gr.all.forEach((n) => (map[n] = g));
+  }
+  const touched = new Set();
+  for (const [n, g] of Object.entries(map)) { if (normName(n) !== normName(g.name) && !giverNames(g).some((x) => normName(x) === normName(n))) { g.aliases = [...(g.aliases || []), n]; } touched.add(g); }
+  touched.forEach((g) => Store.saveGiver(g));
+  for (const id of p.ids) { const w = p.weeks[id]; for (const r of w.cashIn) { const g = map[r.name]; if (g) { r.giverId = g.id; r.name = g.name; } } Store.saveWeek(w); }
+  return { added, map };
+}
+function ledgerImportDialog(wb, fileName) {
+  const sheets = ledgerSheets(wb); if (!sheets.length) return toast("No ledger tab (Date, Description, In, Out) found.");
+  const pref = sheets.find((s) => /gcash/i.test(s.nm + s.title)) || sheets[0];
+  const guessFund = (s) => { const t = (s.nm + " " + s.title).toLowerCase(); return fundIds().find((f) => t.includes(fundName(f).toLowerCase()) && f !== "cash") || (/\bcoh\b|cash on hand/.test(t) ? "cash" : "new"); };
+  modal(`<h2>Import ${esc(fileName)}</h2>
+    <div class="grid2"><div class="field"><label class="small" for="lgSheet">Tab</label><select id="lgSheet">${sheets.map((s) => `<option value="${esc(s.nm)}" ${s === pref ? "selected" : ""}>${esc(s.nm)}</option>`).join("")}</select></div>
+      <div class="field"><label class="small" for="lgFund">Into fund</label><select id="lgFund">${fundIds().map((f) => `<option value="${f}">${esc(fundName(f))}</option>`).join("")}<option value="new">New fund…</option></select></div></div>
+    <div class="field" id="lgNewBox"><label class="small" for="lgNew">New fund name</label><input id="lgNew" value="GCash" autocomplete="off"></div>
+    <div id="lgInfo" class="small"></div>
+    <div class="row"><span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn primary" id="lgGo">Import</button></div>`, (m) => {
+    let p, sh;
+    const fundOf = () => $("#lgFund", m).value;
+    const show = () => {
+      sh = sheets.find((s) => s.nm === $("#lgSheet", m).value);
+      $("#lgNewBox", m).hidden = fundOf() !== "new";
+      p = parseLedger(sh, fundOf() === "new" ? "_new" : fundOf());
+      if (!p.ids.length) { $("#lgInfo", m).innerHTML = "No entries found in this tab."; return; }
+      const ins = p.ids.reduce((s, id) => s + weekTotals(p.weeks[id]).receipts, 0), outs = p.ids.reduce((s, id) => s + p.weeks[id].cashOut.reduce((a, r) => a + r.amount, 0), 0);
+      const tith = p.ids.reduce((s, id) => s + weekTotals(p.weeks[id]).col.tithe, 0), off = p.ids.reduce((s, id) => s + weekTotals(p.weeks[id]).col.offering, 0);
+      const match = Object.keys(p.names).map((n) => [n, matchGiver(n)]);
+      const f = fundOf(), replacing = f === "new" ? 0 : p.ids.filter((id) => docFor(f, id)).length;
+      $("#lgInfo", m).innerHTML = `<div><b>${p.count}</b> entries → <b>${p.ids.length}</b> weekly reports, ${fmtDate(p.ids[0])} to ${fmtDate(p.ids[p.ids.length - 1])}.</div>
+        <table class="st small"><tr><td>Opening balance</td><td class="a">${money(p.opening || 0)}</td></tr><tr><td>Tithes</td><td class="a">${money(tith)}</td></tr><tr><td>Offering</td><td class="a">${money(off)}</td></tr><tr><td>Others</td><td class="a">${money(ins - tith - off)}</td></tr><tr><td>Cash out</td><td class="a">${money(outs)}</td></tr>${p.lastRem != null ? `<tr><td>Balance in the file (${fmtDate(p.lastDate, { month: "short", day: "numeric" })})</td><td class="a">${money(p.lastRem)}</td></tr>` : ""}</table>
+        <div class="label" style="margin-top:8px">Names</div><div class="st-scroll" style="max-height:170px;overflow:auto"><table class="st small">${match.map(([n, g]) => `<tr><td>${esc(n)}</td><td>${g ? `→ ${esc(g.name)}` : `<span class="muted">new giver</span>`}</td></tr>`).join("")}</table></div>
+        ${replacing ? `<div class="check"><span>⚠</span><span>${replacing} report(s) of this fund already exist and will be replaced.</span></div>` : ""}
+        ${p.notes.length ? `<div class="muted">${p.notes.map(esc).join("<br>")}</div>` : ""}`;
+    };
+    $("#lgSheet", m).value = pref.nm; const gf = guessFund(pref); $("#lgFund", m).value = gf;
+    $("#lgSheet", m).onchange = () => { $("#lgFund", m).value = guessFund(sheets.find((s) => s.nm === $("#lgSheet", m).value)); show(); };
+    $("#lgFund", m).onchange = show; show();
+    $("#lgGo", m).addEventListener("click", () => {
+      if (!p || !p.ids.length) return;
+      let f = fundOf();
+      if (f === "new") { const nm = asTyped($("#lgNew", m).value) || "GCash";
+        const ex = fundIds().find((x) => fundName(x).toLowerCase() === nm.toLowerCase());
+        if (ex) f = ex; else { let id = nm.toLowerCase().replace(/[^a-z0-9]+/g, "") || "fund"; const base = id; let n = 2; while ((state.settings.funds || {})[id] && !(state.settings.funds[id] || {}).removed || id === "cash") id = base + n++;
+          state.settings.funds = { ...(state.settings.funds || {}), [id]: { name: nm, holder: "", counted: "", verified: "", noted: "" } }; state.settings.fundOrder = [...fundIds(), id]; Store.saveSettings(); f = id; } }
+      p = parseLedger(sh, f);
+      const res = applyLedgerImport(p, f);
+      const end = weekTotals(docFor(f, p.ids[p.ids.length - 1])).end;
+      closeModal(); ui.fund = f; ui.weekId = p.ids[p.ids.length - 1]; go("report");
+      toast(`Imported ${p.ids.length} ${fundName(f)} reports, ${res.added} new givers. ${p.lastRem == null ? "" : Math.abs(end - p.lastRem) <= 1 ? "Balance matches the file." : `Balance ${money(end)} differs from the file (${money(p.lastRem)}).`}`);
+    });
+  }, { focus: false });
 }
 
 // ---------- sample data (clearly marked) ----------
