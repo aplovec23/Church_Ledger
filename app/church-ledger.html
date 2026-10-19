@@ -70,7 +70,7 @@ h3 { font-size: 1rem; }
 .nav { display: flex; gap: 4px; overflow-x: auto; padding-bottom: 8px; scrollbar-width: none; }
 .nav::-webkit-scrollbar { display: none; }
 .nav { justify-content: space-between; }
-.nav button { border: 0; background: transparent; font-size: 1rem; padding: 9px 10px; flex: 1; border-radius: 8px; color: var(--muted); font-weight: 500; cursor: pointer; white-space: nowrap; }
+.nav button { border: 0; background: transparent; font-size: 1rem; padding: 9px 6px; flex: 1; border-radius: 8px; color: var(--muted); font-weight: 500; cursor: pointer; white-space: nowrap; }
 .nav button[aria-current="page"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 
 main { padding-block: 18px 80px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
@@ -140,6 +140,11 @@ main > *, .sheet-box > *, .statement > * { min-width: 0; }
 [hidden] { display: none !important; }
 .seg5 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .seg5 + .seg { margin-top: 8px; }
+.seg5x { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+.seg5x .btn { padding-left: 2px; padding-right: 2px; min-width: 0; font-size: .92rem; }
+.an-funds { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.an-fund { background: var(--sheet); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: grid; gap: 4px; min-width: 0; }
+.an-fund .row { justify-content: space-between; }
 .seg4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .seg4 .btn { padding-left: 4px; padding-right: 4px; min-width: 0; }
 .an-ctl { display: grid; gap: 10px; }
@@ -310,6 +315,7 @@ textarea { resize: vertical; }
     <nav class="nav" id="nav" aria-label="Main">
       <button data-view="home">Home</button>
       <button data-view="report">Report</button>
+      <button data-view="analysis">Funds</button>
       <button data-view="givers">Givers</button>
       <button data-view="settings">Settings</button>
     </nav>
@@ -414,6 +420,7 @@ const isAdmin = () => myPerms().includes("admin");
 const canEditFund = (f) => isAdmin() || myPerms().includes(f);
 const canEditAny = () => isAdmin() || myPerms().some((p) => fundIds().includes(p));
 /** Old member lists stored one fund as text; new ones store a list. */
+const canSeeFunds = () => isAdmin() || myPerms().includes("view");
 const normPerms = (r) => (Array.isArray(r) ? r : r === "all" ? ["admin"] : r ? [r] : []);
 function permsLabel(perms) {
   if (perms.includes("admin")) return "Admin";
@@ -858,7 +865,7 @@ function weekChecks(w) {
 
 // ---------- rendering ----------
 function setNav() {
-  document.querySelectorAll("#nav button").forEach((b) => b.setAttribute("aria-current", b.dataset.view === ui.view ? "page" : "false"));
+  document.querySelectorAll("#nav button").forEach((b) => { b.setAttribute("aria-current", b.dataset.view === ui.view ? "page" : "false"); if (b.dataset.view === "analysis") b.hidden = !canSeeFunds(); });
   $("#brandName").textContent = state.settings.churchName || "Church Weekly Ledger";
   $("#syncBadge").textContent = Fb.on && Fb.user ? Fb.user.email : Store.mode === "db" ? "Shared · saved online" : "Saved on this device";
 }
@@ -929,7 +936,7 @@ function viewHome() {
   ${prevOpen.length ? `<div class="panel" style="border-color:var(--warn)"><b style="color:var(--warn)">Not submitted yet</b>
     ${prevOpen.map(({ id, f }) => `<div class="row"><span>${fmtDate(id)} · ${esc(fundName(f))}</span><span class="spacer"></span><button class="btn small" data-open-week="${id}" data-open-fund="${f}" data-tab="sum">Finish</button></div>`).join("")}</div>` : ""}
   <section class="panel"><div class="row"><h2 style="flex:1">Reports</h2></div>
-    <div class="row big-actions"><button class="btn primary" data-action="add-past">+ Add past Sunday</button><button class="btn" data-action="xlsx-range">Download</button>${isAdmin() ? `<button class="btn" data-go="analysis">Charts &amp; totals</button>` : ""}</div>
+    <div class="row big-actions"><button class="btn primary" data-action="add-past">+ Add past Sunday</button><button class="btn" data-action="xlsx-range">Download</button></div>
     <div class="weeks">${list}</div>
     ${allIds.length > 6 ? `<button class="btn ghost" data-action="toggle-all">${ui.showAll ? "Show less" : `Show all (${allIds.length})`}</button>` : ""}</section>`;
 }
@@ -959,7 +966,7 @@ function rangeDialog(defaultId) {
   const yr = String(new Date().getFullYear());
   const quick = { "This week": [d, d], "Last 4": [ids[Math.max(0, ids.length - 4)], last], "This year": [ids.find((x) => x.startsWith(yr)) || first, last], "All": [first, last] };
   let kind = ui.dlKind || "xlsx", per = ui.dlPer || "week";
-  const pers = [["week", "Sunday"], ...PERIOD_KINDS.filter(([k]) => k === "month" || isAdmin())];
+  const pers = [["week", "Sunday"], ...PERIOD_KINDS.filter(([k]) => k !== "week" && (k === "month" || isAdmin()))];
   if (!pers.some(([k]) => k === per)) per = "week";
   const keyOpts = (k) => periodKeys(k, ids).map((x) => `<option value="${x}">${esc(periodOf(k, x).label)}</option>`).join("");
   modal(`<h2>Download</h2>
@@ -1092,10 +1099,11 @@ function exportRange(sel, fund = "all") {
 // ---------- Period reports: month, quarter, midyear, year ----------
 const monthName = (ym) => fmtDate(ym + "-01", { month: "long", year: "numeric" });
 const fundFile = (fund) => (fund === "all" ? "All-Funds" : fundName(fund).replace(/[^a-z0-9]+/gi, "-"));
-const PERIOD_KINDS = [["month", "Month"], ["quarter", "Quarter"], ["half", "Midyear"], ["year", "Year"]];
+const PERIOD_KINDS = [["week", "Week"], ["month", "Month"], ["quarter", "Quarter"], ["half", "Midyear"], ["year", "Year"]];
 const lastDay = (y, m) => iso(new Date(y, m + 1, 0)); // m is 0-based
 /** A period from its kind and key: month "2026-10", quarter "2026-Q3", half "2026-H1", year "2026". */
 function periodOf(kind, key) {
+  if (kind === "week") { const from = addDays(key, -6); return { kind, key, label: `${fmtDate(from, { month: "short", day: "numeric" })} – ${fmtDate(key, { month: "short", day: "numeric", year: "numeric" })}`, from, to: key, months: [key.slice(0, 7)], word: "week" }; }
   const y = +key.slice(0, 4); let m0 = 0, n = 12, label;
   const short = (m) => new Date(y, m, 1).toLocaleDateString("en-US", { month: "short" });
   if (kind === "month") { m0 = +key.slice(5, 7) - 1; n = 1; label = monthName(key); }
@@ -1105,13 +1113,14 @@ function periodOf(kind, key) {
   const months = Array.from({ length: n }, (_, i) => `${y}-${String(m0 + i + 1).padStart(2, "0")}`);
   return { kind, key, label, from: months[0] + "-01", to: lastDay(y, m0 + n - 1), months, word: { month: "month", quarter: "quarter", half: kind === "half" && key.endsWith("1") ? "midyear" : "half-year", year: "year" }[kind] };
 }
-const periodKeyFor = (kind, ym) => { const y = ym.slice(0, 4), m = +ym.slice(5, 7); return kind === "month" ? ym : kind === "quarter" ? `${y}-Q${Math.ceil(m / 3)}` : kind === "half" ? `${y}-H${m <= 6 ? 1 : 2}` : y; };
+const periodKeyFor = (kind, ym) => { if (kind === "week") { const ids = reportIds(); return ids.filter((x) => x.slice(0, 7) <= ym).pop() || ids[0] || sundayOf(todayISO()); } const y = ym.slice(0, 4), m = +ym.slice(5, 7); return kind === "month" ? ym : kind === "quarter" ? `${y}-Q${Math.ceil(m / 3)}` : kind === "half" ? `${y}-H${m <= 6 ? 1 : 2}` : y; };
 function prevPeriod(p) {
+  if (p.kind === "week") return periodOf("week", addDays(p.key, -7));
   const [y, m] = [+p.from.slice(0, 4), +p.from.slice(5, 7) - 1];
   const d = new Date(y, m - p.months.length, 1); return periodOf(p.kind, periodKeyFor(p.kind, iso(d).slice(0, 7)));
 }
 /** Periods of a kind that have reports, newest first. */
-function periodKeys(kind, ids) { return [...new Set(ids.map((id) => periodKeyFor(kind, id.slice(0, 7))))].sort().reverse(); }
+function periodKeys(kind, ids) { if (kind === "week") return ids.slice().sort().reverse(); return [...new Set(ids.map((id) => periodKeyFor(kind, id.slice(0, 7))))].sort().reverse(); }
 const reportIds = () => allWeekIds().filter((id) => fundIds().some((f) => docFor(f, id) && !docFor(f, id)._draft));
 
 /** Totals for every Sunday report inside a period, for one fund or all funds. */
@@ -1164,6 +1173,8 @@ function monthRows(md) {
 function monthSigners(fund) { const c = fundCfg(fund === "all" ? "cash" : fund); return [["Prepared", c.counted || ""], ["Verified", c.verified || ""], ["Noted", c.noted || state.settings.pastor || ""]]; }
 /** Rows of the breakdown table: per Sunday for a month, per month for longer periods. */
 function periodTable(md) {
+  if (md.per.kind === "week") return (md.fund === "all" ? fundIds() : [md.fund]).map((f) => { const d = docFor(f, md.per.key), t = d ? weekTotals(d) : null, b = t ? t.begin : fundBegin(f, md.per.key);
+    return { label: fundName(f), in: t ? t.receipts : 0, out: t ? t.disb : 0, end: t ? t.end : b, col: t ? t.col : {} }; });
   if (md.per.kind === "month") return md.weeks.map(({ id, t }) => ({ label: fmtDate(id, { month: "short", day: "numeric" }), in: t.receipts, out: t.disb, end: t.end, col: t.col }));
   return md.byMonth.filter((m) => m.n).map((m) => { const ws = md.weeks.filter((x) => x.id.startsWith(m.ym)); const col = {}; for (const [k] of IN_COLS) col[k] = ws.reduce((a, x) => a + x.t.col[k], 0);
     return { label: fmtDate(m.ym + "-01", { month: "short", year: md.per.kind === "year" ? undefined : "numeric" }), in: m.in, out: m.out, end: m.end, col }; });
@@ -1281,6 +1292,7 @@ function chartShares(items, color, C, W = 640) {
   if (items.length > 8) { const rest = items.slice(7).reduce((a, x) => a + x.v, 0); items = [...items.slice(0, 7), { label: "All other", v: rest }]; }
   const total = items.reduce((a, x) => a + x.v, 0), rowH = 34, H = Math.max(1, items.length) * rowH + 8, lw = Math.min(230, W * (W < 480 ? 0.36 : 0.38)), vw = W < 480 ? 118 : 150, bw = W - lw - vw - 8;
   const max = Math.max(1, ...items.map((x) => x.v));
+  if (!items.length) return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} 32" width="100%" role="img" font-family='${FONT}'><rect x="0" y="0" width="${W}" height="32" ${fill(C.surface)}/><text x="0" y="22" font-size="13" ${fill(C.muted)}>None in this period</text></svg>`;
   let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="100%" role="img" font-family='${FONT}'><rect x="0" y="0" width="${W}" height="${H}" ${fill(C.surface)}/>`;
   if (!items.length) s += `<text x="0" y="22" font-size="13" ${fill(C.muted)}>None in this period</text>`;
   items.forEach((it, i) => { const yy = 4 + i * rowH, w = Math.max(2, (it.v / max) * bw), tip = `${it.label}: ${money(it.v)} (${pct(it.v, total)})`;
@@ -1295,6 +1307,7 @@ function chartPie(items, C, W = 640) {
   items = items.filter((x) => x.v > 0).sort((a, b) => b.v - a.v);
   if (items.length > 6) { const rest = items.slice(5).reduce((a, x) => a + x.v, 0); items = [...items.slice(0, 5), { label: "All other", v: rest }]; }
   const total = items.reduce((a, x) => a + x.v, 0);
+  if (!total) return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} 32" width="100%" role="img" font-family='${FONT}'><rect x="0" y="0" width="${W}" height="32" ${fill(C.surface)}/><text x="0" y="22" font-size="13" ${fill(C.muted)}>None in this period</text></svg>`;
   const wide = W >= 520, D = wide ? 210 : Math.min(230, W - 20), R = D / 2, r = R * 0.58, rowH = 30;
   const lx = wide ? D + 28 : 0, ly = wide ? Math.max(0, (D - items.length * rowH) / 2) : D + 18;
   const H = wide ? Math.max(D, items.length * rowH) + 8 : D + 18 + items.length * rowH + 4;
@@ -1322,11 +1335,13 @@ function chartPie(items, C, W = 640) {
   return s + "</svg>";
 }
 function periodCharts(md, C, W = 640) {
-  const tbl = periodTable(md);
-  const pts = md.weeks.map(({ id, t }) => ({ label: fmtDate(id), short: fmtDate(id, { month: "short", day: "numeric" }), v: t.end }));
+  const wk = md.per.kind === "week";
+  const ctx = wk ? reportIds().filter((id) => id <= md.per.key).slice(-8).map((id) => ({ id, t: weekTotals(reportFor(md.fund, id)) })) : md.weeks;
+  const tbl = wk ? ctx.map(({ id, t }) => ({ label: fmtDate(id, { month: "short", day: "numeric" }), in: t.receipts, out: t.disb })) : periodTable(md);
+  const pts = ctx.map(({ id, t }) => ({ label: fmtDate(id), short: fmtDate(id, { month: "short", day: "numeric" }), v: t.end }));
   const out = [
-    [md.per.kind === "month" ? "Cash in and out per Sunday" : "Cash in and out per month", chartInOut(tbl, C, W)],
-    [md.fund === "all" ? "Total funds after each Sunday" : "Balance after each Sunday", chartBalance(pts, C, W)],
+    [wk ? "Cash in and out · last 8 weeks" : md.per.kind === "month" ? "Cash in and out per Sunday" : "Cash in and out per month", chartInOut(tbl, C, W)],
+    [(md.fund === "all" ? "Total funds after each Sunday" : "Balance after each Sunday") + (wk ? " · last 8 weeks" : ""), chartBalance(pts, C, W)],
     ["Where giving came from", chartPie([...IN_COLS.slice(0, 4).map(([k, l]) => ({ label: l, v: md.s.col[k] || 0 })), ...(Object.keys(md.s.otherBy).length ? Object.entries(md.s.otherBy).map(([k, v]) => ({ label: `Others · ${k}`, v })) : [{ label: "Others", v: md.s.col.other || 0 }])], C, W)],
     ["Where money went", chartPie(Object.entries(md.s.byAccount).map(([k, v]) => ({ label: k, v })), C, W)],
   ];
@@ -1398,16 +1413,18 @@ const exportMonthImage = (ym, fund) => exportPeriodImage(periodOf("month", ym), 
 
 // ---------- Reports page (admin): period statement with charts ----------
 function viewAnalysis() {
-  if (!isAdmin()) return `<section><h1>Reports</h1><div class="small muted">Only an admin can open this page.</div></section>`;
-  const ids = reportIds(); if (!ids.length) return `<section><h1>Reports</h1><div class="small muted">No reports yet.</div></section>`;
-  const kind = ui.anKind || "month"; const keys = periodKeys(kind, ids);
+  if (!canSeeFunds()) return `<section><h1>Funds</h1><div class="small muted">Only an admin or a view-only member can open this page.</div></section>`;
+  const ids = reportIds(); if (!ids.length) return `<section><h1>Funds</h1><div class="small muted">No reports yet.</div></section>`;
+  const kind = ui.anKind || "year"; const keys = periodKeys(kind, ids);
   if (!keys.includes(ui.anKey)) ui.anKey = keys[0];
   const fund = ui.anFund && (ui.anFund === "all" || fundIds().includes(ui.anFund)) ? ui.anFund : "all";
   const per = periodOf(kind, ui.anKey), md = periodData(per, fund);
-  const head = `<section><h1>Reports</h1></section>
+  const today = todayISO(), ongoing = per.from <= today && per.to >= today && kind !== "week";
+  const label = (k) => { const p = periodOf(kind, k); return p.label + (p.from <= today && p.to >= today && kind !== "week" ? " · so far" : ""); };
+  const head = `<section><h1>Funds</h1><div class="small muted">${esc(per.label)}${ongoing ? ` · up to ${esc(fmtDate(md ? md.ids[md.ids.length - 1] : today, { month: "short", day: "numeric" }))}` : ""}</div></section>
   <section class="panel an-ctl">
-    <div class="seg4" role="radiogroup" aria-label="Period">${PERIOD_KINDS.map(([k, l]) => `<button class="btn ${k === kind ? "primary" : ""}" data-an-kind="${k}" role="radio" aria-checked="${k === kind}">${l}</button>`).join("")}</div>
-    <div class="grid2"><div class="field"><label class="small" for="anKey">${PERIOD_KINDS.find(([k]) => k === kind)[1]}</label><select id="anKey" data-an-key>${keys.map((k) => `<option value="${k}" ${k === ui.anKey ? "selected" : ""}>${esc(periodOf(kind, k).label)}</option>`).join("")}</select></div>
+    <div class="seg5x" role="radiogroup" aria-label="View by">${PERIOD_KINDS.map(([k, l]) => `<button class="btn ${k === kind ? "primary" : ""}" data-an-kind="${k}" role="radio" aria-checked="${k === kind}">${l}</button>`).join("")}</div>
+    <div class="grid2"><div class="field"><label class="small" for="anKey">${PERIOD_KINDS.find(([k]) => k === kind)[1]}</label><select id="anKey" data-an-key>${keys.map((k) => `<option value="${k}" ${k === ui.anKey ? "selected" : ""}>${esc(label(k))}</option>`).join("")}</select></div>
       <div class="field"><label class="small" for="anFund">Fund</label><select id="anFund" data-an-fund><option value="all">All funds</option>${fundIds().map((f) => `<option value="${f}" ${f === fund ? "selected" : ""}>${esc(fundName(f))}</option>`).join("")}</select></div></div>
     <div class="row"><button class="btn primary" data-an-dl="xlsx">Excel</button><button class="btn" data-an-dl="jpg">Image (JPEG)</button></div>
   </section>`;
@@ -1417,17 +1434,22 @@ function viewAnalysis() {
   const tiles = [
     ["Cash In", money(s.receipts), ch ? `${delta(ch.dIn, true)} vs ${esc(ch.per.label)}` : ""],
     ["Cash Out", money(s.disb), ch ? `${delta(ch.dOut, false)} vs ${esc(ch.per.label)}` : ""],
-    ["Net", money(s.receipts - s.disb), `${s.receipts - s.disb >= 0 ? "More in than out" : "More out than in"}`],
+    ["Net", money(s.receipts - s.disb), s.receipts === s.disb ? "In and out are equal" : s.receipts > s.disb ? "More in than out" : "More out than in"],
     [fund === "all" ? "Total funds now" : fund === "cash" ? "Cash on hand" : "Balance", money(s.end), `Started at ${money(s.begin)}`],
-    ["Average per Sunday", money(Math.round(s.receipts / md.ids.length)), `${md.ids.length} Sunday${md.ids.length === 1 ? "" : "s"}`],
+    ...(kind === "week" ? [] : [["Average per Sunday", money(Math.round(s.receipts / md.ids.length)), `${md.ids.length} Sunday${md.ids.length === 1 ? "" : "s"}`]]),
     ["Givers", String(s.givers.size), ch ? `${ch.givers} in ${esc(ch.per.label)}` : "named givers"],
   ];
   const cw = Math.round(Math.min(640, Math.max(300, ((document.getElementById("main") || {}).clientWidth || 640) - 48)));
   const charts = periodCharts(md, VIZ_CSS, cw);
   const tbl = periodTable(md);
-  return head + `<section class="an-tiles">${tiles.map(([l, v, sub]) => `<div class="an-tile"><div class="small muted">${l}</div><div class="an-v">${v}</div><div class="small muted">${sub}</div></div>`).join("")}</section>
+  // one card per fund: start, in, out, moved, now
+  const cards = fund !== "all" ? "" : `<section class="an-funds">${fundIds().map((f) => { const d = periodData(per, f);
+    const st = d ? d.s.begin : fundBegin(f, addDays(per.to, 1)), en = d ? d.s.end : st, h = fundCfg(f).holder;
+    return `<div class="an-fund"><div class="row"><b>${esc(fundName(f))}</b>${h ? `<span class="small muted">${esc(h)}</span>` : ""}</div><div class="an-v">${money(en)}</div>
+      <table class="st small"><tr><td>Start</td><td class="a">${money(st, false)}</td></tr><tr><td>Cash in</td><td class="a">${money(d ? d.s.receipts : 0, false)}</td></tr><tr><td>Cash out</td><td class="a">${money(d ? d.s.disb : 0, false)}</td></tr>${d && (d.s.tIn || d.s.tOut) ? `<tr><td>Moved in / out</td><td class="a">${money(d.s.tIn - d.s.tOut, false)}</td></tr>` : ""}</table></div>`; }).join("")}</section>`;
+  return head + cards + `<section class="an-tiles">${tiles.map(([l, v, sub]) => `<div class="an-tile"><div class="small muted">${l}</div><div class="an-v">${v}</div><div class="small muted">${sub}</div></div>`).join("")}</section>
   ${charts.map(([t, svg]) => `<section class="panel an-chart"><h3>${esc(t)}</h3>${svg}</section>`).join("")}
-  <section class="panel"><h3>${kind === "month" ? "Per Sunday" : "Per month"}</h3><div class="scroll"><table class="st small"><tr><th></th><th class="a">Cash In</th><th class="a">Cash Out</th><th class="a">${fund === "all" ? "Total funds" : "Balance"}</th></tr>
+  <section class="panel"><h3>${kind === "week" ? "Per fund" : kind === "month" ? "Per Sunday" : "Per month"}</h3><div class="scroll"><table class="st small"><tr><th></th><th class="a">Cash In</th><th class="a">Cash Out</th><th class="a">${fund === "all" ? "Total funds" : "Balance"}</th></tr>
     ${tbl.map((r) => `<tr><td>${esc(r.label)}</td><td class="a">${money(r.in, false)}</td><td class="a">${money(r.out, false)}</td><td class="a">${r.end == null ? "–" : money(r.end, false)}</td></tr>`).join("")}
     <tr><td><b>Total</b></td><td class="a"><b>${money(s.receipts, false)}</b></td><td class="a"><b>${money(s.disb, false)}</b></td><td class="a"><b>${money(s.end, false)}</b></td></tr></table></div></section>`;
 }
@@ -1794,7 +1816,9 @@ document.addEventListener("click", (e) => {
   if (d.fundPick) { if (d.fundPick === "all") ui.sumAll = true; else { ui.fund = d.fundPick; ui.sumAll = false; } return render(); }
   if (d.tabBtn) { ui.tab = d.tabBtn; return render(); }
   if (d.anKind) { ui.anKind = d.anKind; ui.anKey = periodKeyFor(d.anKind, ui.anYm || (reportIds().pop() || todayISO()).slice(0, 7)); return render(); }
-  if (d.anDl) { const per = periodOf(ui.anKind || "month", ui.anKey); const f = ui.anFund || "all"; return d.anDl === "jpg" ? exportPeriodImage(per, f) : exportPeriodXlsx(per, f); }
+  if (d.anDl) { const k = ui.anKind || "year", f = ui.anFund || "all";
+    if (k === "week") { const w = reportFor(f, ui.anKey); return d.anDl === "jpg" ? exportImage(w) : exportXlsx(w); }
+    const per = periodOf(k, ui.anKey); return d.anDl === "jpg" ? exportPeriodImage(per, f) : exportPeriodXlsx(per, f); }
   if (d.delTr) return removeRow("transfers", d.delTr);
   if (d.delIn) return removeRow("cashIn", d.delIn);
   if (d.delOut) return removeRow("cashOut", d.delOut);
@@ -1898,7 +1922,7 @@ document.addEventListener("change", (e) => {
   if (el.id === "otherSunday" && el.value) { const id = sundayOf(el.value); weekFor(id); return go("report", { weekId: id, tab: "in" }); }
   if (el.id === "restoreFile" && el.files[0]) { if (!isAdmin()) return toast("Only an admin can do this."); return restore(el.files[0]); }
   if ("setCheck" in d) { state.settings[d.setCheck] = el.checked; return Store.saveSettings(); }
-  if ("anKey" in d) { ui.anKey = el.value; const ms = periodOf(ui.anKind || "month", el.value).months; const last = (reportIds().pop() || "").slice(0, 7); ui.anYm = ms.filter((m) => m <= last).pop() || ms[0]; return render(); }
+  if ("anKey" in d) { ui.anKey = el.value; const ms = periodOf(ui.anKind || "year", el.value).months; const last = (reportIds().pop() || "").slice(0, 7); ui.anYm = ms.filter((m) => m <= last).pop() || ms[0]; return render(); }
   if ("anFund" in d) { ui.anFund = el.value; return render(); }
   if (el.id === "importFile" && el.files[0]) return readImportFile(el.files[0]);
   if (el.id === "stmtFile" && el.files[0] && !isAdmin()) return toast("Only an admin can do this.");
