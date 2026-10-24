@@ -164,6 +164,12 @@ main > *, .sheet-box > *, .statement > * { min-width: 0; }
 .an-chart-head h3 { margin: 0; flex: 1 1 160px; }
 .an-type { display: inline-flex; gap: 4px; }
 .an-type .btn.on { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.gs-list { display: grid; gap: 2px; margin-top: 8px; }
+.gs summary { display: flex; align-items: center; gap: 10px; padding: 10px 4px; border-bottom: 1px solid var(--grid); cursor: pointer; list-style: none; }
+.gs summary::-webkit-details-marker { display: none; }
+.gs .gs-n { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.gs table { margin: 4px 0 10px; }
+.gs-month td:first-child { min-width: 140px; }
 .seg4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .seg4 .btn { padding-left: 4px; padding-right: 4px; min-width: 0; }
 .an-ctl { display: grid; gap: 10px; }
@@ -896,8 +902,8 @@ function weekChecks(w) {
   if (unlinked.length) out.push(`${unlinked.length} giver name(s) not in the Givers list: ${unlinked.map((r) => r.name).slice(0, 4).join(", ")}${unlinked.length > 4 ? "…" : ""}.`);
   const noName = w.cashIn.filter((r) => !r.name && rowTotal(r) > 0);
   if (noName.length) out.push(`${noName.length} Cash In row(s) have an amount but no name. Put unnamed giving on the “No Name” line.`);
-  const ids = {}; for (const r of w.cashIn) if (r.giverId) ids[r.giverId] = (ids[r.giverId] || 0) + 1;
-  const twice = Object.keys(ids).filter((k) => ids[k] > 1).map((k) => state.givers[k]?.name || k);
+  const ids = {}; for (const r of w.cashIn) if (r.giverId) { const k = r.giverId + "|" + (r.date || ""); ids[k] = (ids[k] || 0) + 1; }
+  const twice = [...new Set(Object.keys(ids).filter((k) => ids[k] > 1).map((k) => state.givers[k.split("|")[0]]?.name || k))];
   if (twice.length) out.push(`Listed more than once: ${twice.join(", ")}. Combine into one row if it is the same giving.`);
   const otherNoNote = [...w.cashIn, w.noName].filter((r) => r.other && !r.otherNote);
   if (otherNoNote.length) out.push(`${otherNoNote.length} “Others” amount(s) have no “Specify” note (e.g. Building Fund, Missions).`);
@@ -1219,6 +1225,14 @@ function monthRows(md) {
     s.funds.forEach((b) => R.push([`${b.name}${b.holder ? ` (${b.holder})` : ""}`, b.end, "item"]));
     R.push(["TOTAL FUNDS", s.end, "grand"]);
   } else R.push([fund === "cash" ? `CASH ON HAND · END OF ${endW}` : `BALANCE · ${nm.toUpperCase()} · END OF ${endW}`, s.end, "grand"]);
+  // Tithe of Tithes for this period (tithes counted on the date received)
+  const ts = titheSummary(md.per, fund === "all" ? fundIds() : [fund]).total, sr = savRate();
+  if (ts.tithe) {
+    R.push(["TITHE OF TITHES", null, "sec"]);
+    R.push([`Tithes received${fund === "all" ? "" : " · " + nm}`, ts.tithe, "item"]);
+    R.push([`Tithe of Tithes (${totRate()}%)`, ts.tot, "sub"]);
+    if (sr) R.push([`Savings (${sr}%)`, ts.sav, "sub"]);
+  }
   return R;
 }
 function monthSigners(fund) { const c = fundCfg(fund === "all" ? "cash" : fund); return [["Prepared", c.counted || ""], ["Verified", c.verified || ""], ["Noted", c.noted || state.settings.pastor || ""]]; }
@@ -1507,6 +1521,122 @@ async function exportPeriodImage(per, fund) {
 }
 const exportMonthImage = (ym, fund) => exportPeriodImage(periodOf("month", ym), fund);
 
+// ---------- Tithes and giving summaries (each entry counted on its own date) ----------
+const rateOf = (k, def) => { const v = parseFloat(String(state.settings[k] ?? "").replace("%", "")); return isFinite(v) && v >= 0 ? v : def; };
+const totRate = () => rateOf("totRate", 10), savRate = () => rateOf("savingsRate", 7);
+const pctOfC = (c, r) => Math.round((c * r) / 100);
+/** Every giving entry with its own date: Cash and Wednesday on the service date, GCash/Online on the date received. */
+function givingEntries(from, to, funds = myScope()) {
+  const out = [];
+  for (const f of funds) for (const id of sortedWeekIds(f)) {
+    if (id < from || addDays(id, -6) > to) continue;
+    const w = docFor(f, id); if (!w || w._draft) continue; fixWeek(w);
+    const push = (date, key, name, r) => { if (!date || date < from || date > to) return; const v = {}; let any = 0; for (const [k] of IN_COLS) { v[k] = Math.max(0, r[k] || 0); any += v[k]; } if (any) out.push({ date, f, week: id, key, name, otherNote: r.otherNote || "", ...v }); };
+    for (const r of w.cashIn) { const g = r.giverId && state.givers[r.giverId]; push(r.date || id, g ? g.id : r.name ? "n:" + normName(r.name) : "~noname", g ? g.name : r.name || "No Name", r); }
+    const rest = { ...w.noName };
+    for (const p of w.noNameParts || []) { push(p.date, "~noname", "No Name", p); for (const [k] of IN_COLS) rest[k] = (rest[k] || 0) - (p[k] || 0); }
+    push(id, "~noname", "No Name", rest);
+    push(w.midweek.date || addDays(id, -4), "~midweek", "Wednesday service", w.midweek);
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date));
+}
+/** Whole-church tithes for a period, per month, with Tithe of Tithes and Savings. */
+function titheSummary(per, funds = myScope()) {
+  const e = givingEntries(per.from, per.to, funds).filter((x) => x.tithe);
+  const row = (label, list) => { const v = list.reduce((a, x) => a + x.tithe, 0); return { label, tithe: v, tot: pctOfC(v, totRate()), sav: pctOfC(v, savRate()), n: new Set(list.filter((x) => !x.key.startsWith("~")).map((x) => x.key)).size }; };
+  const rows = per.kind === "week" ? [row(per.label, e)] : per.months.map((ym) => row(monthName(ym), e.filter((x) => x.date.startsWith(ym)))).filter((r, i, a) => r.tithe || per.months[i] <= todayISO().slice(0, 7));
+  return { rows, total: row("Total", e), entries: e };
+}
+function viewTithes(head) {
+  const per = periodOf(ui.anKind || "year", ui.anKey), ts = titheSummary(per), T = ts.total, sr = savRate();
+  const scopeNote = seeAllFunds() ? "All funds" : visibleFunds().map(fundName).join(", ");
+  const cw = Math.round(Math.min(640, Math.max(300, ((document.getElementById("main") || {}).clientWidth || 640) - 48)));
+  const chart = per.kind === "week" ? "" : `<section class="panel an-chart"><h3>Tithes per month</h3>${chartBalanceBars(ts.rows.map((r) => ({ label: r.label, short: r.label.slice(0, 3), v: r.tithe })), { ...VIZ_CSS, bal: VIZ_CSS.in }, cw)}</section>`;
+  return head + `<section class="an-tiles">
+      <div class="an-tile"><div class="small muted">Tithes</div><div class="an-v">${money(T.tithe)}</div><div class="small muted">${esc(scopeNote)}</div></div>
+      <div class="an-tile"><div class="small muted">Tithe of Tithes (${totRate()}%)</div><div class="an-v">${money(T.tot)}</div><div class="small muted">to remit</div></div>
+      ${sr ? `<div class="an-tile"><div class="small muted">Savings (${sr}%)</div><div class="an-v">${money(T.sav)}</div><div class="small muted">to set aside</div></div>` : ""}
+      <div class="an-tile"><div class="small muted">Tithers</div><div class="an-v">${T.n}</div><div class="small muted">named givers</div></div></section>
+    ${chart}
+    <section class="panel"><h3>Tithe of Tithes</h3><div class="scroll"><table class="st small"><tr><th></th><th class="a">Tithes</th><th class="a">Tithe of Tithes</th>${sr ? `<th class="a">Savings</th>` : ""}</tr>
+      ${ts.rows.map((r) => `<tr><td>${esc(r.label)}</td><td class="a">${money(r.tithe, false)}</td><td class="a">${money(r.tot, false)}</td>${sr ? `<td class="a">${money(r.sav, false)}</td>` : ""}</tr>`).join("")}
+      ${ts.rows.length > 1 ? `<tr><td><b>Total</b></td><td class="a"><b>${money(T.tithe, false)}</b></td><td class="a"><b>${money(T.tot, false)}</b></td>${sr ? `<td class="a"><b>${money(T.sav, false)}</b></td>` : ""}</tr>` : ""}</table></div>
+      <div class="small muted">GCash and online tithes count in the month they were received. Rates can be changed in Settings.</div></section>`;
+}
+function exportTithesXlsx(per) {
+  if (!window.XLSX) return toast("Excel could not load. Check your internet.");
+  const ts = titheSummary(per), sr = savRate();
+  const A = [[state.settings.churchName || "Church"], [`Tithes and Tithe of Tithes · ${per.label}`], [], ["", "Tithes", `Tithe of Tithes (${totRate()}%)`, ...(sr ? [`Savings (${sr}%)`] : []), "Tithers"]];
+  ts.rows.forEach((r) => A.push([r.label, fromCents(r.tithe), fromCents(r.tot), ...(sr ? [fromCents(r.sav)] : []), r.n]));
+  A.push(["Total", fromCents(ts.total.tithe), fromCents(ts.total.tot), ...(sr ? [fromCents(ts.total.sav)] : []), ts.total.n]);
+  const ws = XLSX.utils.aoa_to_sheet(A); for (const k in ws) if (k[0] !== "!" && ws[k].t === "n" && XLSX.utils.decode_cell(k).c < (sr ? 4 : 3)) ws[k].z = NUMF;
+  ws["!cols"] = [{ wch: 22 }, { wch: 15 }, { wch: 20 }, { wch: 16 }, { wch: 9 }];
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Tithes");
+  saveFile(`${fileBase()}-Tithes-${per.key}.xlsx`, xlsxBlob(wb));
+}
+
+/** Givers tab: each person's giving for a period, for one kind of giving or all. */
+const GIVE_KINDS = [["all", "All giving"], ...IN_COLS];
+function givingSummary(per, kind) {
+  const e = givingEntries(per.from, per.to).filter((x) => (kind === "all" ? rowTotal(x) : x[kind]) > 0);
+  const amt = (x) => (kind === "all" ? rowTotal(x) : x[kind]);
+  const per1 = {};
+  for (const x of e) { const p = (per1[x.key] = per1[x.key] || { key: x.key, name: x.name, total: 0, cols: {}, list: [] }); p.total += amt(x); for (const [k] of IN_COLS) p.cols[k] = (p.cols[k] || 0) + x[k]; p.list.push(x); }
+  const people = Object.values(per1).sort((a, b) => a.key.startsWith("~") - b.key.startsWith("~") || b.total - a.total || a.name.localeCompare(b.name));
+  return { people, total: people.reduce((s, p) => s + p.total, 0), amt };
+}
+function viewGivingSummary(head) {
+  const picker = periodPicker("gv");
+  const kind = ui.gvGive || "tithe", per = periodOf(ui.gvKind || "year", ui.gvKey), gs = givingSummary(per, kind);
+  const kl = GIVE_KINDS.find(([k]) => k === kind)[1];
+  return head + `<section class="panel an-ctl">
+      ${picker}
+      <div class="field"><label class="small" for="gvGive">Kind of giving</label><select id="gvGive" data-gv-give>${GIVE_KINDS.map(([k, l]) => `<option value="${k}" ${k === kind ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
+      <div class="seg" role="radiogroup" aria-label="Show"><button class="btn ${ui.gvMonthly ? "" : "primary"}" data-gv-monthly="0">Totals</button><button class="btn ${ui.gvMonthly ? "primary" : ""}" data-gv-monthly="1">By month</button></div>
+      <div class="row"><button class="btn primary" data-action="giving-xlsx">Download Excel</button></div></section>
+    ${ui.gvMonthly ? givingByMonth(per, gs, kl) : `<section class="panel"><div class="row"><h3 style="flex:1">${esc(kl)} · ${esc(per.label)}</h3><b class="num">${money(gs.total)}</b></div>
+      <div class="small muted">${gs.people.filter((p) => !p.key.startsWith("~")).length} givers. Tap a name to see dates.</div>
+      <div class="gs-list">${gs.people.map((p) => `<details class="gs"><summary><span class="gs-n">${esc(p.name)}</span><span class="small muted">${p.list.length}×</span><b class="num">${money(p.total, false)}</b></summary>
+        <table class="st small">${p.list.map((x) => `<tr><td>${esc(fmtDate(x.date, { month: "short", day: "numeric" }))}</td><td class="muted">${esc(fundName(x.f))}</td><td>${kind === "all" ? esc(IN_COLS.filter(([k]) => x[k]).map(([, l]) => l).join(", ")) : ""}</td><td class="a">${money(gs.amt(x), false)}</td></tr>`).join("")}</table></details>`).join("") || `<div class="small muted">No ${esc(kl.toLowerCase())} in this period.</div>`}</div></section>`}`;
+}
+/** Each giver by month (columns), for the chosen kind of giving. */
+function monthCols(per) { return per.kind === "week" ? [[per.key.slice(0, 7), per.label]] : per.months.filter((m) => m <= todayISO().slice(0, 7)).map((m) => [m, fmtDate(m + "-01", { month: "short" })]); }
+function givingByMonth(per, gs, kl) {
+  const cols = monthCols(per), byM = (p, m) => p.list.filter((x) => x.date.startsWith(m)).reduce((s, x) => s + gs.amt(x), 0);
+  return `<section class="panel"><div class="row"><h3 style="flex:1">${esc(kl)} by month · ${esc(per.label)}</h3><b class="num">${money(gs.total)}</b></div>
+    <div class="scroll"><table class="st small gs-month"><tr><th>Name</th>${cols.map(([, l]) => `<th class="a">${esc(l)}</th>`).join("")}<th class="a">Total</th></tr>
+    ${gs.people.map((p) => `<tr><td>${esc(p.name)}</td>${cols.map(([m]) => { const v = byM(p, m); return `<td class="a">${v ? money(v, false) : "–"}</td>`; }).join("")}<td class="a"><b>${money(p.total, false)}</b></td></tr>`).join("")}
+    <tr><td><b>Total</b></td>${cols.map(([m]) => `<td class="a"><b>${money(gs.people.reduce((s, p) => s + byM(p, m), 0), false)}</b></td>`).join("")}<td class="a"><b>${money(gs.total, false)}</b></td></tr></table></div></section>`;
+}
+function exportGivingXlsx() {
+  if (!window.XLSX) return toast("Excel could not load. Check your internet.");
+  const kind = ui.gvGive || "tithe", per = periodOf(ui.gvKind || "year", ui.gvKey), gs = givingSummary(per, kind), kl = GIVE_KINDS.find(([k]) => k === kind)[1];
+  const A = [[state.settings.churchName || "Church"], [`${kl} by giver · ${per.label}`], [], ["Name", ...IN_COLS.map(([, l]) => l), "Total", "Times"]];
+  gs.people.forEach((p) => A.push([p.name, ...IN_COLS.map(([k]) => fromCents(p.cols[k] || 0)), fromCents(p.list.reduce((s, x) => s + rowTotal(x), 0)), p.list.length]));
+  const ws = XLSX.utils.aoa_to_sheet(A); for (const k in ws) if (k[0] !== "!" && ws[k].t === "n" && XLSX.utils.decode_cell(k).c <= IN_COLS.length + 1) ws[k].z = NUMF;
+  ws["!cols"] = [{ wch: 28 }, ...IN_COLS.map(() => ({ wch: 13 })), { wch: 13 }, { wch: 7 }];
+  const D = [["Date", "Name", "Fund", ...IN_COLS.map(([, l]) => l), "Total", "Others for"]];
+  gs.people.forEach((p) => p.list.forEach((x) => D.push([fmtDate(x.date), p.name, fundName(x.f), ...IN_COLS.map(([k]) => fromCents(x[k])), fromCents(rowTotal(x)), x.otherNote])));
+  const wd = XLSX.utils.aoa_to_sheet(D); for (const k in wd) if (k[0] !== "!" && wd[k].t === "n") wd[k].z = NUMF;
+  wd["!cols"] = [{ wch: 14 }, { wch: 28 }, { wch: 10 }, ...IN_COLS.map(() => ({ wch: 12 })), { wch: 12 }, { wch: 16 }];
+  const cols = monthCols(per), byM = (p, m) => p.list.filter((x) => x.date.startsWith(m)).reduce((s, x) => s + gs.amt(x), 0);
+  const Mo = [[`${kl} by month · ${per.label}`], [], ["Name", ...cols.map(([, l]) => l), "Total"]];
+  gs.people.forEach((p) => Mo.push([p.name, ...cols.map(([m]) => fromCents(byM(p, m))), fromCents(p.total)]));
+  Mo.push(["Total", ...cols.map(([m]) => fromCents(gs.people.reduce((s, p) => s + byM(p, m), 0))), fromCents(gs.total)]);
+  const wm = XLSX.utils.aoa_to_sheet(Mo); for (const k in wm) if (k[0] !== "!" && wm[k].t === "n") wm[k].z = NUMF;
+  wm["!cols"] = [{ wch: 28 }, ...cols.map(() => ({ wch: 12 })), { wch: 13 }];
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "By giver"); XLSX.utils.book_append_sheet(wb, wm, "By month"); XLSX.utils.book_append_sheet(wb, wd, "Details");
+  saveFile(`${fileBase()}-${kl.replace(/\s+/g, "-")}-by-giver-${per.key}.xlsx`, xlsxBlob(wb));
+}
+/** Week / Month / Quarter / Midyear / Year buttons plus the period list, stored as ui[p+"Kind"] and ui[p+"Key"]. */
+function periodPicker(p) {
+  const ids = reportIds(), kind = ui[p + "Kind"] || "year", keys = periodKeys(kind, ids);
+  if (!keys.includes(ui[p + "Key"])) ui[p + "Key"] = keys[0];
+  const today = todayISO(), lab = (k) => { const x = periodOf(kind, k); return x.label + (x.from <= today && x.to >= today && kind !== "week" ? " · so far" : ""); };
+  return `<div class="seg5x" role="radiogroup" aria-label="View by">${PERIOD_KINDS.map(([k, l]) => `<button class="btn ${k === kind ? "primary" : ""}" data-pk="${p}:${k}" role="radio" aria-checked="${k === kind}">${l}</button>`).join("")}</div>
+    <div class="field"><label class="small" for="${p}KeySel">${PERIOD_KINDS.find(([k]) => k === kind)[1]}</label><select id="${p}KeySel" data-pk-key="${p}">${keys.map((k) => `<option value="${k}" ${k === ui[p + "Key"] ? "selected" : ""}>${esc(lab(k))}</option>`).join("")}</select></div>`;
+}
+
 // ---------- Reports page (admin): period statement with charts ----------
 function viewAnalysis() {
   if (!canSeeFunds()) return `<section><h1>Analysis</h1><div class="small muted">You have no fund assigned yet. Ask the admin.</div></section>`;
@@ -1519,8 +1649,14 @@ function viewAnalysis() {
   const per = periodOf(kind, ui.anKey), md = periodData(per, fund);
   const today = todayISO(), ongoing = per.from <= today && per.to >= today && kind !== "week";
   const label = (k) => { const p = periodOf(kind, k); return p.label + (p.from <= today && p.to >= today && kind !== "week" ? " · so far" : ""); };
+  const viewSeg = `<div class="seg" role="radiogroup" aria-label="Show"><button class="btn ${ui.anView === "tithes" ? "" : "primary"}" data-an-view="overview">Overview</button><button class="btn ${ui.anView === "tithes" ? "primary" : ""}" data-an-view="tithes">Tithes</button></div>`;
+  if (ui.anView === "tithes") return viewTithes(`<section><h1>Analysis</h1><div class="small muted">Tithes · ${esc(per.label)}</div></section>
+  <section class="panel an-ctl">${viewSeg}
+    <div class="seg5x" role="radiogroup" aria-label="View by">${PERIOD_KINDS.map(([k, l]) => `<button class="btn ${k === kind ? "primary" : ""}" data-an-kind="${k}" role="radio" aria-checked="${k === kind}">${l}</button>`).join("")}</div>
+    <div class="field"><label class="small" for="anKey">${PERIOD_KINDS.find(([k]) => k === kind)[1]}</label><select id="anKey" data-an-key>${keys.map((k) => `<option value="${k}" ${k === ui.anKey ? "selected" : ""}>${esc(label(k))}</option>`).join("")}</select></div>
+    <div class="row"><button class="btn primary" data-action="tithes-xlsx">Download Excel</button></div></section>`);
   const head = `<section><h1>Analysis</h1><div class="small muted">${esc(per.label)}${ongoing ? ` · up to ${esc(fmtDate(md ? md.ids[md.ids.length - 1] : today, { month: "short", day: "numeric" }))}` : ""}</div></section>
-  <section class="panel an-ctl">
+  <section class="panel an-ctl">${viewSeg}
     <div class="seg5x" role="radiogroup" aria-label="View by">${PERIOD_KINDS.map(([k, l]) => `<button class="btn ${k === kind ? "primary" : ""}" data-an-kind="${k}" role="radio" aria-checked="${k === kind}">${l}</button>`).join("")}</div>
     <div class="grid2"><div class="field"><label class="small" for="anKey">${PERIOD_KINDS.find(([k]) => k === kind)[1]}</label><select id="anKey" data-an-key>${keys.map((k) => `<option value="${k}" ${k === ui.anKey ? "selected" : ""}>${esc(label(k))}</option>`).join("")}</select></div>
       <div class="field"><label class="small" for="anFund">Fund</label><select id="anFund" data-an-fund ${fundOpts.length < 2 ? "disabled" : ""}>${fundOpts.map((f) => `<option value="${f}" ${f === fund ? "selected" : ""}>${f === "all" ? "All funds" : esc(fundName(f))}</option>`).join("")}</select></div></div>
@@ -1614,7 +1750,7 @@ function sheetIn(w, locked) {
       ${IN_COLS.map(([k]) => amtCell(`data-in-amt="${r.id}" data-k="${k}"`, `${k}_${r.id}`, r[k])).join("")}
       <td class="w-note"><input id="on_${r.id}" data-in-note="${r.id}" value="${esc(r.otherNote || "")}" placeholder="${r.other ? "What for?" : ""}" list="otherFunds" ${dis}></td>
       <td class="calc w-amt" data-rowtotal="${r.id}">${money(rowTotal(r), false)}</td>
-      ${online ? `<td class="w-short"><input id="rf_${r.id}" data-in-ref="${r.id}" value="${esc(r.ref || "")}" placeholder="Ref #" ${dis}></td>` : ""}
+      ${online ? `<td class="w-date"><input type="date" id="dt_${r.id}" data-in-date="${r.id}" value="${esc(r.date || "")}" ${dis} aria-label="Date received"></td><td class="w-short"><input id="rf_${r.id}" data-in-ref="${r.id}" value="${esc(r.ref || "")}" placeholder="Ref #" ${dis}></td>` : ""}
     </tr>`;
   }).join("");
   const funds = state.settings.otherFunds || [];
@@ -1631,17 +1767,17 @@ function sheetIn(w, locked) {
   <b>Sunday</b>
   <datalist id="otherFunds">${funds.map((f) => `<option value="${esc(f)}">`).join("")}</datalist>
   <div class="scroll"><table class="sheet" id="sheetIn">
-    <thead><tr><th class="rn"></th><th class="sticky2">Name</th>${IN_COLS.map(([, l]) => `<th>${l}</th>`).join("")}<th>Others for</th><th>Total</th>${online ? "<th>Ref #</th>" : ""}</tr></thead>
+    <thead><tr><th class="rn"></th><th class="sticky2">Name</th>${IN_COLS.map(([, l]) => `<th>${l}</th>`).join("")}<th>Others for</th><th>Total</th>${online ? "<th>Date</th><th>Ref #</th>" : ""}</tr></thead>
     <tbody>${rows}
-      ${locked ? "" : `<tr class="addrow"><td class="rn"></td><td class="sticky2" colspan="1"><button class="btn add" data-action="add-in">+ Add name</button></td><td colspan="${online ? 8 : 7}"></td></tr>`}
+      ${locked ? "" : `<tr class="addrow"><td class="rn"></td><td class="sticky2" colspan="1"><button class="btn add" data-action="add-in">+ Add name</button></td><td colspan="${online ? 9 : 7}"></td></tr>`}
       <tr class="special"><td class="rn"></td><td class="sticky2 txt"><b>No Name</b></td>
         ${IN_COLS.map(([k]) => amtCell(`data-nn="${k}"`, "nn_" + k, nn[k])).join("")}
         <td class="w-note"><input id="nn_note" data-nn-note value="${esc(nn.otherNote || "")}" placeholder="${nn.other ? "What for?" : ""}" list="otherFunds" ${dis}></td>
-        <td class="calc" id="nnTotal">${money(t.noNameTotal, false)}</td>${online ? "<td></td>" : ""}</tr>
+        <td class="calc" id="nnTotal">${money(t.noNameTotal, false)}</td>${online ? "<td></td><td></td>" : ""}</tr>
     </tbody>
     <tfoot><tr><td class="rn"></td><td class="sticky2 txt">Total</td>
       ${IN_COLS.map(([k]) => `<td class="calc" id="tot_${k}">${money(t.sun[k], false)}</td>`).join("")}<td></td>
-      <td class="calc" id="tot_sun">${money(t.sunTotal, false)}</td>${online ? "<td></td>" : ""}</tr></tfoot>
+      <td class="calc" id="tot_sun">${money(t.sunTotal, false)}</td>${online ? "<td></td><td></td>" : ""}</tr></tfoot>
   </table></div>
   <div class="grandtotal">Total cash in <b class="num" id="tot_all">${money(t.receipts)}</b></div>`;
 }
@@ -1779,6 +1915,8 @@ function sheetSummary(w, locked) {
 }
 
 function viewGivers() {
+  const gvSeg = seeAllFunds() ? `<section class="seg" role="radiogroup" aria-label="Show"><button class="btn ${ui.gvView === "sum" ? "" : "primary"}" data-gv-view="list">Names</button><button class="btn ${ui.gvView === "sum" ? "primary" : ""}" data-gv-view="sum">Giving summary</button></section>` : "";
+  if (ui.gvView === "sum" && seeAllFunds()) return viewGivingSummary(`<section><h1>Givers</h1><div class="small muted">Giving by person · ${seeAllFunds() ? "all funds" : ""}</div></section>${gvSeg}`);
   const q = ui.giverQuery.trim();
   const totals = giverTotals();
   let gs = Object.values(state.givers);
@@ -1791,6 +1929,7 @@ function viewGivers() {
     <button class="btn small" data-action="add-giver">+ Add giver</button>
     <button class="btn small" data-action="import">Import</button>
     <button class="btn small primary" data-action="givers-dl">Download</button></section>
+  ${gvSeg}
   ${dups.length ? `<section class="panel"><div><h3>Same person?</h3></div>
     <div>${dups.map((d) => `<div class="dup"><div><b>${esc(d.a.name)}</b> <span class="muted">and</span> <b>${esc(d.b.name)}</b> <span class="small muted">${Math.round(d.score * 100)}% alike</span></div>
       <div class="row"><button class="btn small" data-merge-pair="${d.a.id},${d.b.id}">Merge</button><button class="btn small ghost" data-not-dup="${d.a.id},${d.b.id}">Different people</button></div></div>`).join("")}</div></section>` : ""}
@@ -1835,6 +1974,11 @@ function viewSettings() {
       ${isAdmin() && f !== "cash" && empty ? `<div class="row"><span class="spacer"></span><button class="btn small ghost" data-del-fund="${f}">Remove fund</button></div>` : ""}</div>`; }).join("")}
     ${isAdmin() ? `<div class="row"><input id="newFund" class="btn" style="flex:1 1 160px;min-width:0;text-align:left" placeholder="New fund, e.g. GCash" autocomplete="off"><button class="btn" data-action="add-fund">+ Add More</button></div>` : ""}
     <div class="small muted">Counted, Verified and Noted fill in new reports of that fund.</div>
+  </section>
+  <section class="panel"><h3>Tithe of Tithes</h3>
+    <div class="grid2"><div class="field"><label class="small" for="setTot">Tithe of Tithes (% of tithes)</label><input id="setTot" inputmode="decimal" data-set="totRate" value="${esc(String(state.settings.totRate ?? 10))}" ${isAdmin() ? "" : "disabled"}></div>
+      <div class="field"><label class="small" for="setSav">Savings (% of tithes, 0 to hide)</label><input id="setSav" inputmode="decimal" data-set="savingsRate" value="${esc(String(state.settings.savingsRate ?? 7))}" ${isAdmin() ? "" : "disabled"}></div></div>
+    <div class="small muted">Used in Analysis → Tithes.</div>
   </section>
   <section class="panel"><h3>“Others” choices</h3>
     <div class="small muted">Picked in the “What for?” box when giving goes to Others.</div>
@@ -1920,6 +2064,10 @@ document.addEventListener("click", (e) => {
   if (d.fundPick) { if (d.fundPick === "all") { if (seeAllFunds()) ui.sumAll = true; } else { ui.fund = d.fundPick; ui.sumAll = false; } return render(); }
   if (d.tabBtn) { ui.tab = d.tabBtn; return render(); }
   if (d.anKind) { ui.anKind = d.anKind; ui.anKey = periodKeyFor(d.anKind, ui.anYm || (reportIds().pop() || todayISO()).slice(0, 7)); return render(); }
+  if (d.anView) { ui.anView = d.anView; return render(); }
+  if (d.gvView) { ui.gvView = d.gvView; return render(); }
+  if (d.gvMonthly != null) { ui.gvMonthly = d.gvMonthly === "1"; return render(); }
+  if (d.pk) { const [p, k] = d.pk.split(":"); ui[p + "Kind"] = k; ui[p + "Key"] = periodKeyFor(k, (ui[p + "Ym"] || (reportIds().pop() || todayISO()).slice(0, 7))); return render(); }
   if (d.chartType) { const [id, v] = d.chartType.split(":"); setChartPref(id, v); return render(); }
   if (d.anDl) { const k = ui.anKind || "year", f = (seeAllFunds() ? ["all", ...fundIds()] : visibleFunds()).includes(ui.anFund) ? ui.anFund : visibleFunds()[0];
     if (k === "week") { const w = reportFor(f, ui.anKey); return d.anDl === "jpg" ? exportImage(w) : exportXlsx(w); }
@@ -1948,7 +2096,9 @@ function action(a) {
   switch (a) {
     case "add-in": case "add-in-5": {
       const n = a === "add-in" ? 1 : 5; const ids = [];
-      mutateWeek((w) => { for (let i = 0; i < n; i++) { const r = { id: uid("r"), giverId: null, name: "", tithe: 0, offering: 0, seed: 0, ministry: 0, other: 0, otherNote: "" }; ids.push(r.id); w.cashIn.push(r); } });
+      mutateWeek((w) => { for (let i = 0; i < n; i++) { const r = { id: uid("r"), giverId: null, name: "", tithe: 0, offering: 0, seed: 0, ministry: 0, other: 0, otherNote: "" };
+        if (w.fund && w.fund !== "cash") r.date = todayISO() <= w.id && todayISO() >= addDays(w.id, -6) ? todayISO() : w.id;
+        ids.push(r.id); w.cashIn.push(r); } });
       document.getElementById("n_" + ids[0])?.focus(); return;
     }
     case "add-out": {
@@ -1979,6 +2129,8 @@ function action(a) {
     case "sign-out": return Fb.signOut();
     case "person-add": return personDialog(null);
     case "add-fund": return addFund();
+    case "tithes-xlsx": return exportTithesXlsx(periodOf(ui.anKind || "year", ui.anKey));
+    case "giving-xlsx": return exportGivingXlsx();
     case "add-other": return addOther();
     case "app-copy": return downloadAppCopy();
     case "sample": return loadSample();
@@ -1996,13 +2148,14 @@ function nextVoucher(w) {
 
 document.addEventListener("input", (e) => {
   const el = e.target, d = el.dataset; const w = state.weeks[ui.weekId];
-  if (["inName", "inAmt", "inRef", "tr", "inNote", "nn", "nnNote", "mw", "out"].some((k) => k in d) && state.weeks[ui.weekId]) { const ws = state.weeks[ui.weekId]; const had = ws.preparedBy; stampCounter(ws); if (ws.preparedBy !== had) { const f = document.getElementById("sPrep"); if (f) f.value = ws.preparedBy; } }
+  if (["inName", "inAmt", "inRef", "inDate", "tr", "inNote", "nn", "nnNote", "mw", "out"].some((k) => k in d) && state.weeks[ui.weekId]) { const ws = state.weeks[ui.weekId]; const had = ws.preparedBy; stampCounter(ws); if (ws.preparedBy !== had) { const f = document.getElementById("sPrep"); if (f) f.value = ws.preparedBy; } }
   if ("inName" in d) {
     const r = w.cashIn.find((x) => x.id === d.inName); r.name = el.value; r.giverId = null; Store.saveWeek(w, 500);
     return openAC(el, r.id);
   }
   if ("inAmt" in d) { const r = w.cashIn.find((x) => x.id === d.inAmt); r[d.k] = Math.max(0, cents(el.value)); Store.saveWeek(w, 500); return refreshInTotals(w, r); }
   if ("inRef" in d) { const r = w.cashIn.find((x) => x.id === d.inRef); r.ref = el.value; return Store.saveWeek(w, 500); }
+  if ("inDate" in d) { const r = w.cashIn.find((x) => x.id === d.inDate); r.date = el.value; return Store.saveWeek(w, 500); }
   if ("tr" in d) { const x = w.transfers.find((y) => y.id === d.tr); if (!x) return; x[d.k] = d.k === "amount" ? Math.max(0, cents(el.value)) : el.value; return Store.saveWeek(w, 500); }
   if ("inNote" in d) { const r = w.cashIn.find((x) => x.id === d.inNote); r.otherNote = el.value; return Store.saveWeek(w, 500); }
   if ("nn" in d) { w.noName[d.nn] = Math.max(0, cents(el.value)); Store.saveWeek(w, 500); return refreshInTotals(w); }
@@ -2030,6 +2183,8 @@ document.addEventListener("change", (e) => {
   if ("setCheck" in d) { state.settings[d.setCheck] = el.checked; return Store.saveSettings(); }
   if ("anKey" in d) { ui.anKey = el.value; const ms = periodOf(ui.anKind || "year", el.value).months; const last = (reportIds().pop() || "").slice(0, 7); ui.anYm = ms.filter((m) => m <= last).pop() || ms[0]; return render(); }
   if ("anFund" in d) { ui.anFund = el.value; return render(); }
+  if ("pkKey" in d) { const p = d.pkKey; ui[p + "Key"] = el.value; const ms = periodOf(ui[p + "Kind"] || "year", el.value).months; const last = (reportIds().pop() || "").slice(0, 7); ui[p + "Ym"] = ms.filter((m) => m <= last).pop() || ms[0]; return render(); }
+  if ("gvGive" in d) { ui.gvGive = el.value; return render(); }
   if (el.id === "importFile" && el.files[0]) return readImportFile(el.files[0]);
   if (el.id === "stmtFile" && el.files[0] && !isAdmin()) return toast("Only an admin can do this.");
   if (el.id === "stmtFile" && el.files[0]) { const f = el.files[0]; el.value = ""; return readStatementsFile(f); }
@@ -2877,19 +3032,20 @@ function parseLedger(sh, fund) {
       const unknown = !nm || /^unknown\b/i.test(nm) || /\*/.test(nm) || isTr(x);
       if (unknown) {
         w.noName[k] = (w.noName[k] || 0) + x.inn;
+        (w.noNameParts = w.noNameParts || []).push({ date: x.d, [k]: x.inn });
         if (k === "other") w.noName.otherNote = x.desc;
         if (!isTr(x)) w._notes.push(`No Name: ${x.desc} ${money(x.inn)} (${short(x.d)})`);
         continue;
       }
       names[nm] = (names[nm] || 0) + 1;
-      const row = w._rows[nm] || (w._rows[nm] = { id: uid("r"), giverId: null, name: nm, tithe: 0, offering: 0, seed: 0, ministry: 0, other: 0, otherNote: "", ref: "", _dates: [] });
+      const key = nm + "|" + x.d;
+      const row = w._rows[key] || (w._rows[key] = { id: uid("r"), giverId: null, name: nm, date: x.d, tithe: 0, offering: 0, seed: 0, ministry: 0, other: 0, otherNote: "", ref: "" });
       row[k] += x.inn; if (k === "other") row.otherNote = x.desc;
-      if (!row._dates.includes(x.d)) row._dates.push(x.d);
     }
   }
   const ids = Object.keys(weeks).sort();
   for (const id of ids) { const w = weeks[id];
-    w.cashIn = Object.values(w._rows).map((r) => { r.ref = r._dates.map(short).join(", "); delete r._dates; return r; });
+    w.cashIn = Object.values(w._rows).sort((a, b) => a.date.localeCompare(b.date));
     w.notes = w._notes.join(" · "); delete w._rows; delete w._notes; }
   if (ids.length && opening != null) weeks[ids[0]].beginOverride = opening;
   return { weeks, ids, names, notes, opening, lastRem, lastDate, count: tx.length };
