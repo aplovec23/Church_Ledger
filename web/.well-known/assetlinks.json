@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "ph.churchledger.app",
+      "sha256_cert_fingerprints": [
+        "47:E0:81:84:0F:E9:E7:B6:A6:5A:98:AA:B7:2F:84:FA:10:7C:24:BF:B5:CA:2A:78:3A:63:4F:B6:2C:22:25:8D"
+      ]
+    }
+  }
+]
