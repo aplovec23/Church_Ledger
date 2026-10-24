@@ -442,6 +442,19 @@ const canEditAny = () => isAdmin() || myPerms().some((p) => fundIds().includes(p
 /** Admins and view-only members see every fund; everyone else sees only the funds they enter. */
 /** True inside the installed Android app (a Trusted Web Activity opens the site with an android-app:// referrer). */
 const inAndroidApp = () => { try { if (document.referrer.startsWith("android-app://")) sessionStorage.setItem("twa", "1"); return sessionStorage.getItem("twa") === "1"; } catch { return false; } };
+/** The signed-in person's name for signatures: the name set under People, else their Google name, else their email. */
+function myName() {
+  if (typeof Fb === "undefined" || !Fb.on || !Fb.user) return "";
+  const e = (Fb.user.email || "").toLowerCase();
+  return ((Fb.access && Fb.access.names) || {})[e] || Fb.user.displayName || e;
+}
+/** Fill "Counted" with the person entering a report's entries (only if it is still blank or the fund's default). */
+function stampCounter(w) {
+  if (!w || w.fund === "all" || w.status === "submitted" || !canEditFund(w.fund || "cash")) return;
+  const me = myName(); if (!me) return;
+  const def = fundCfg(w.fund || "cash").counted || "";
+  if (!w.preparedBy || (w.preparedBy === def && !w.preparedByEmail)) { w.preparedBy = me; w.preparedByEmail = (Fb.user.email || "").toLowerCase(); }
+}
 const seeAllFunds = () => isAdmin() || myPerms().includes("view");
 const visibleFunds = () => (seeAllFunds() ? fundIds() : fundIds().filter(canEditFund));
 const canSeeFunds = () => visibleFunds().length > 0;
@@ -594,10 +607,10 @@ const Fb = {
     };
   },
   // Members and their funds (only the owner can change these; see firestore.rules)
-  access: { emails: [], roles: {} }, perms: ["admin"],
+  access: { emails: [], roles: {}, names: {} }, perms: ["admin"],
   async loadAccess() {
     try { const s = await this.db.doc("access/members").get(); const d = (s.exists && s.data()) || {};
-      this.access = { emails: d.emails || [], roles: d.roles || {} }; } catch {}
+      this.access = { emails: d.emails || [], roles: d.roles || {}, names: d.names || {} }; } catch {}
     const e = (this.user && this.user.email || "").toLowerCase();
     // Signed-in and allowed in, but not on the list: that is the owner (admin)
     this.perms = this.access.emails.includes(e) ? normPerms(this.access.roles[e]) : ["admin"];
@@ -605,7 +618,10 @@ const Fb = {
     return this.access;
   },
   async members() { await this.loadAccess(); return this.access.emails; },
-  async setAccess(emails, roles) { await this.db.doc("access/members").set({ emails, roles }); this.access = { emails, roles }; },
+  async setAccess(emails, roles, names = this.access.names || {}) {
+    const n = Object.fromEntries(Object.entries(names).filter(([e, v]) => emails.includes(e) && v));
+    await this.db.doc("access/members").set({ emails, roles, names: n }); this.access = { emails, roles, names: n };
+  },
 };
 
 // ---------- storage: shared database when hosted, else this device ----------
@@ -1746,7 +1762,7 @@ function sheetSummary(w, locked) {
         <div class="field"><label class="small" for="wnotes">Remarks</label><input id="wnotes" data-wk="notes" value="${esc(w.notes || "")}" placeholder="e.g. Special offering for typhoon relief" ${dis}></div>
       </div>
       <div class="grid2">
-        <div class="field"><label class="small" for="sPrep">Counted</label><input id="sPrep" data-wk="preparedBy" value="${esc(w.preparedBy || "")}" ${dis}></div>
+        <div class="field"><label class="small" for="sPrep">Counted</label><input id="sPrep" data-wk="preparedBy" value="${esc(w.preparedBy || "")}" ${dis}>${w.preparedByEmail ? `<span class="small muted">Filled in from ${esc(w.preparedByEmail)}</span>` : ""}</div>
         <div class="field"><label class="small" for="sCount">Verified</label><input id="sCount" data-wk="countedBy" value="${esc(w.countedBy || "")}" ${dis}></div>
         <div class="field"><label class="small" for="sAppr">Noted</label><input id="sAppr" data-wk="approvedBy" value="${esc(w.approvedBy || "")}" ${dis}></div>
       </div>
@@ -1922,7 +1938,7 @@ document.addEventListener("click", (e) => {
   if (d.delOther != null && isAdmin()) { const l = [...(state.settings.otherFunds || [])]; const [x] = l.splice(+d.delOther, 1); state.settings.otherFunds = l; Store.saveSettings(); render(); return toast(`Removed ${x}.`); }
   if (d.action) return action(d.action, b);
 });
-function mutateWeek(fn, rerender = true) { const w = state.weeks[ui.weekId]; fn(w); Store.saveWeek(w); if (rerender) render(); }
+function mutateWeek(fn, rerender = true) { const w = state.weeks[ui.weekId]; fn(w); stampCounter(w); Store.saveWeek(w); if (rerender) render(); }
 const ADMIN_ONLY = new Set(["import", "sample", "wipe", "add-fund", "add-other", "person-add"]);
 const EDITOR_ONLY = new Set(["add-giver", "merge-selected", "export-givers"]);
 function action(a) {
@@ -1980,6 +1996,7 @@ function nextVoucher(w) {
 
 document.addEventListener("input", (e) => {
   const el = e.target, d = el.dataset; const w = state.weeks[ui.weekId];
+  if (["inName", "inAmt", "inRef", "tr", "inNote", "nn", "nnNote", "mw", "out"].some((k) => k in d) && state.weeks[ui.weekId]) { const ws = state.weeks[ui.weekId]; const had = ws.preparedBy; stampCounter(ws); if (ws.preparedBy !== had) { const f = document.getElementById("sPrep"); if (f) f.value = ws.preparedBy; } }
   if ("inName" in d) {
     const r = w.cashIn.find((x) => x.id === d.inName); r.name = el.value; r.giverId = null; Store.saveWeek(w, 500);
     return openAC(el, r.id);
@@ -1994,7 +2011,7 @@ document.addEventListener("input", (e) => {
   if ("out" in d) { const r = w.cashOut.find((x) => x.id === d.out); r[d.k] = d.k === "amount" ? Math.max(0, cents(el.value)) : el.value; Store.saveWeek(w, 500);
     if (d.k === "amount") { const t = $("#tot_out"); if (t) t.textContent = money(weekTotals(w).disb, false); } return; }
   if ("begin" in d) { w.beginOverride = el.value.trim() === "" ? null : cents(el.value); return Store.saveWeek(w, 500); }
-  if ("wk" in d) { w[d.wk] = el.value; return Store.saveWeek(w, 500); }
+  if ("wk" in d) { w[d.wk] = el.value; if (d.wk === "preparedBy") delete w.preparedByEmail; return Store.saveWeek(w, 500); }
   if ("gq" in d) { ui.giverQuery = el.value; const pos = el.selectionStart; render(); const n = $("#gq"); n.focus(); n.setSelectionRange(pos, pos); return; }
   if ("fund" in d && "fk" in d) {
     state.settings.funds = state.settings.funds || {}; state.settings.funds[d.fund] = { ...fundCfg(d.fund), [d.fk]: el.value };
@@ -2075,8 +2092,8 @@ function refreshInTotals(w, r) {
 async function loadMembers() {
   const el = $("#memberList"); if (!el || !Fb.on) return;
   try {
-    const { emails, roles } = await Fb.loadAccess();
-    el.innerHTML = emails.length ? emails.map((e) => `<div class="member"><div class="em"><b>${esc(e)}</b><div class="muted">${esc(permsLabel(normPerms(roles[e])))}</div></div>
+    const { emails, roles, names = {} } = await Fb.loadAccess();
+    el.innerHTML = emails.length ? emails.map((e) => `<div class="member"><div class="em"><b>${esc(names[e] || e)}</b>${names[e] ? `<div class="muted">${esc(e)}</div>` : ""}<div class="muted">${esc(permsLabel(normPerms(roles[e])))}</div></div>
       ${isAdmin() ? `<button class="btn small" data-person-edit="${esc(e)}">Change</button><button class="btn small ghost" data-member-del="${esc(e)}">Remove</button>` : ""}</div>`).join("") : "Only you so far.";
   } catch { el.textContent = "Could not load the member list."; }
 }
@@ -2087,6 +2104,7 @@ async function personDialog(email) {
   const kind = cur.includes("admin") ? "admin" : cur.some((p) => fundIds().includes(p)) ? "funds" : email ? "view" : "funds";
   modal(`<h2>${email ? "Change access" : "Add person"}</h2>
     ${email ? `<div><b>${esc(email)}</b></div>` : `<div class="field"><label class="small" for="pEmail">Google email</label><input id="pEmail" type="email" placeholder="name@gmail.com" autocomplete="off"></div>`}
+    <div class="field"><label class="small" for="pName">Name (shown as “Counted” on their reports)</label><input id="pName" value="${esc((access.names || {})[email] || "")}" placeholder="e.g. Ian Sorino" autocomplete="off"></div>
     <div class="perm-list" role="radiogroup" aria-label="Access">
       <label class="perm"><input type="radio" name="pk" value="funds" ${kind === "funds" ? "checked" : ""}><span><b>Enters entries</b><span class="muted">Only for the funds ticked below</span></span></label>
       <div class="fund-ticks" id="pFunds">${fundIds().map((f) => `<label class="tick"><input type="checkbox" value="${f}" ${cur.includes(f) || (!email && f === "cash" && false) ? "checked" : ""}> ${esc(fundName(f))}</label>`).join("")}</div>
@@ -2107,7 +2125,8 @@ async function personDialog(email) {
       const perms = k === "admin" ? ["admin"] : k === "view" ? ["view"] : funds;
       try {
         const a = await Fb.loadAccess(); const list = a.emails.includes(e) ? [...a.emails] : [...a.emails, e];
-        await Fb.setAccess(list, { ...a.roles, [e]: perms });
+        const nm = asTyped($("#pName", m).value);
+        await Fb.setAccess(list, { ...a.roles, [e]: perms }, { ...(a.names || {}), [e]: nm });
         closeModal(); toast(`${e}: ${permsLabel(perms)}`); loadMembers();
       } catch (err) { $("#pMsg", m).textContent = /permission/.test((err && err.code) || "") ? "Only an admin can change people." : "Could not save. Check your connection."; }
     });

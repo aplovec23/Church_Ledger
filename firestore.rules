@@ -30,7 +30,7 @@ service cloud.firestore {
 
     match /access/members {
       allow read: if isMember();
-      allow write: if isAdmin() && request.resource.data.keys().hasOnly(['emails', 'roles'])
+      allow write: if isAdmin() && request.resource.data.keys().hasOnly(['emails', 'roles', 'names'])
                    && request.resource.data.emails is list && request.resource.data.emails.size() <= 100;
     }
     match /settings/{id} {
