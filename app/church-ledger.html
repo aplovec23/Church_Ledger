@@ -801,6 +801,14 @@ function weekTotals(w) {
 }
 const sortedWeekIds = (f = curFund()) => Object.keys(weeksOf(f)).sort();
 /** Money moved out of this fund to another (recorded on this report) and into it (recorded on the other fund's report). */
+/** Each move of money on a fund's report: [label, signed amount]. Out first, then in. */
+function transferLines(w) {
+  if (!w || w.fund === "all") return [];
+  const d = (x) => (x.date ? ` (${fmtDate(x.date, { month: "short", day: "numeric" })})` : "");
+  const out = (w.transfers || []).filter((x) => x.amount).map((x) => [`Moved to ${fundName(x.to)}${x.note ? " · " + x.note : ""}${d(x)}`, -x.amount]);
+  const inn = fundIds().filter((f) => f !== w.fund).flatMap((f) => ((docFor(f, w.id) || {}).transfers || []).filter((x) => x.to === w.fund && x.amount).map((x) => [`Received from ${fundName(f)}${x.note ? " · " + x.note : ""}${d(x)}`, x.amount]));
+  return [...inn, ...out];
+}
 function transfersOf(w) {
   if (!w || w.fund === "all") return { out: 0, in: 0 };
   const out = (w.transfers || []).reduce((s, x) => s + (x.amount || 0), 0);
@@ -1668,8 +1676,7 @@ function statementRows(w, t) {
   else R.push(["No cash out this week", 0, "item"]);
   R.push(["Total Cash Out", t.disb, "sub"]);
   R.push(["Total Cash In − Total Cash Out", t.receipts - t.disb, "sub"]);
-  if (t.tIn) R.push(["Received from other fund", t.tIn, "item"]);
-  if (t.tOut) R.push(["Moved to other fund", -t.tOut, "item"]);
+  transferLines(w).forEach(([l, v]) => R.push([l, v, "item"]));
   if (f === "all") {
     R.push(["FUNDS", null, "sec"]);
     fundBalances(w.id).forEach((b) => R.push([`${b.name}${b.holder ? ` (${b.holder})` : ""}`, b.end, "item"]));
@@ -2435,8 +2442,7 @@ function buildStatementSheet(w) {
   const rDiff = put([null, "Total Cash In - Total Cash Out", null, null, null, null, null, f(`H${rMid}+H${rSunTot}-H${rOut}`, t.receipts - t.disb)]);
   put([]);
   let endF = `C${rPrev}+H${rDiff}`;
-  if (t.tIn) { const r = put([null, "Received from other fund", null, null, null, null, null, n(t.tIn)]); endF += `+H${r}`; }
-  if (t.tOut) { const r = put([null, "Moved to other fund", null, null, null, null, null, n(t.tOut)]); endF += `-H${r}`; }
+  for (const [l, v] of transferLines(w)) { const r = put([null, l, null, null, null, null, null, n(Math.abs(v))]); endF += `${v < 0 ? "-" : "+"}H${r}`; }
   if (all) {
     put([null, "FUNDS"]);
     fundBalances(w.id).forEach((b) => put([null, `${b.name}${b.holder ? ` (${b.holder})` : ""}`, n(b.end)]));
