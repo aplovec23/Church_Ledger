@@ -425,6 +425,8 @@ const canEditFund = (f) => isAdmin() || myPerms().includes(f);
 const canEditAny = () => isAdmin() || myPerms().some((p) => fundIds().includes(p));
 /** Old member lists stored one fund as text; new ones store a list. */
 /** Admins and view-only members see every fund; everyone else sees only the funds they enter. */
+/** True inside the installed Android app (a Trusted Web Activity opens the site with an android-app:// referrer). */
+const inAndroidApp = () => { try { if (document.referrer.startsWith("android-app://")) sessionStorage.setItem("twa", "1"); return sessionStorage.getItem("twa") === "1"; } catch { return false; } };
 const seeAllFunds = () => isAdmin() || myPerms().includes("view");
 const visibleFunds = () => (seeAllFunds() ? fundIds() : fundIds().filter(canEditFund));
 const canSeeFunds = () => visibleFunds().length > 0;
@@ -1820,6 +1822,11 @@ function viewSettings() {
     <div class="small muted">Upload the “Statements of Accounts per Service” workbook (one tab per service). Every tab becomes a weekly report, and the names become the givers list. A ledger tab (Date, Description, In, Out), like a GCash record, goes into a fund you choose.</div>
     <div class="row"><label class="btn" for="stmtFile">Upload statements (.xlsx)</label><input type="file" id="stmtFile" accept=".xlsx,.xls" hidden>
       <button class="btn" data-action="export-all">Download all statements (.xlsx)</button></div>
+  </section>` : ""}
+  ${/\.(web\.app|firebaseapp\.com)$/.test(location.hostname) && !inAndroidApp() ? `<section class="panel"><h3>Android app</h3>
+    <div class="small muted">Install the app on Android phones. It opens this same ledger, so everything stays in sync and updates on its own.</div>
+    <div class="row"><a class="btn primary" href="/download/church-ledger.apk" download>Download Android app (.apk)</a></div>
+    <div class="small muted">After downloading, open the file and allow “Install unknown apps” for your browser when asked.</div>
   </section>` : ""}
   <section class="panel"><h3>Backup</h3>
     <div class="small muted">${Store.mode === "db" ? (Fb.on ? "Data is saved online in your Firebase project and shared with the members below." : "Data is saved online and shared with everyone who can open this page.") : "Data is saved in this browser only. Download a backup regularly, and restore it on another phone or computer."}</div>
