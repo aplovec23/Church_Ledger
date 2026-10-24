@@ -1838,10 +1838,11 @@ function viewSettings() {
     <div class="row"><label class="btn" for="stmtFile">Upload statements (.xlsx)</label><input type="file" id="stmtFile" accept=".xlsx,.xls" hidden>
       <button class="btn" data-action="export-all">Download all statements (.xlsx)</button></div>
   </section>` : ""}
-  ${/\.(web\.app|firebaseapp\.com)$/.test(location.hostname) && !inAndroidApp() ? `<section class="panel"><h3>Android app</h3>
-    <div class="small muted">Install the app on Android phones. It opens this same ledger, so everything stays in sync and updates on its own.</div>
-    <div class="row"><a class="btn primary" href="/download/church-ledger.apk" download>Download Android app (.apk)</a></div>
-    <div class="small muted">After downloading, open the file and allow “Install unknown apps” for your browser when asked.</div>
+  ${!inAndroidApp() && (s.apkUrl || isAdmin()) ? `<section class="panel"><h3>Android app</h3>
+    <div class="small muted">Install the app on Android phones (Android 7 or newer). It opens this same ledger, so everything stays in sync and updates on its own.</div>
+    ${/^https:\/\//.test(s.apkUrl || "") ? `<div class="row"><a class="btn primary" href="${esc(s.apkUrl)}" target="_blank" rel="noopener">Download Android app (.apk)</a></div>
+    <div class="small muted">After downloading, open the file and allow “Install unknown apps” for your browser or Drive when asked.</div>` : ""}
+    ${isAdmin() ? `<div class="field"><label class="small" for="setApk">Download link for the APK (e.g. a Google Drive share link)</label><input id="setApk" data-set="apkUrl" value="${esc(s.apkUrl || "")}" placeholder="https://drive.google.com/file/d/…"></div>` : ""}
   </section>` : ""}
   <section class="panel"><h3>Backup</h3>
     <div class="small muted">${Store.mode === "db" ? (Fb.on ? "Data is saved online in your Firebase project and shared with the members below." : "Data is saved online and shared with everyone who can open this page.") : "Data is saved in this browser only. Download a backup regularly, and restore it on another phone or computer."}</div>

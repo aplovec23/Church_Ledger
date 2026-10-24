@@ -4,10 +4,10 @@ name: Build Android app (APK)
 # Data and updates come from the web app, so the APK only needs rebuilding when its name, icon or address changes.
 # A fresh signing key is made for each build and discarded (no password is stored anywhere).
 # Its fingerprint is added to web/.well-known/assetlinks.json so Android trusts the app to open the site full-screen.
+# Run it by hand (Actions → Build Android app → Run workflow) when the app's name, icon or address changes.
+# Firebase's free plan does not allow APK files on the website, so the APK is saved in android/dist/
+# and as a downloadable artifact; share it from there (e.g. Google Drive).
 on:
-  push:
-    branches: [claude/church-tithe-offering-app-k2687a, main]
-    paths: ["android/**", ".github/workflows/android-apk.yml"]
   workflow_dispatch:
 
 permissions:
@@ -60,10 +60,10 @@ jobs:
           ls -la *.apk *.aab
           rm -f release.keystore
 
-      - name: Add the fingerprint to assetlinks.json and publish the APK on the website
+      - name: Add the fingerprint to assetlinks.json and save the APK in android/dist
         run: |
-          mkdir -p web/download web/.well-known
-          cp android/app-release-signed.apk web/download/church-ledger.apk
+          mkdir -p android/dist web/.well-known
+          cp android/app-release-signed.apk android/dist/church-ledger.apk
           PKG=$(node -p "require('./android/twa-manifest.json').packageId")
           node -e '
             const fs = require("fs"), p = "web/.well-known/assetlinks.json";
@@ -74,11 +74,11 @@ jobs:
             fs.writeFileSync(p, JSON.stringify(a, null, 2) + "\n");
           ' "$PKG" "$FINGERPRINT"
           git config user.name "github-actions"; git config user.email "github-actions@users.noreply.github.com"
-          git add web/download/church-ledger.apk web/.well-known/assetlinks.json
+          git add android/dist/church-ledger.apk web/.well-known/assetlinks.json
           git commit -m "Update Android APK" || echo "Nothing to commit"
           git pull --rebase origin "$GITHUB_REF_NAME" && git push origin "HEAD:$GITHUB_REF_NAME"
 
-      - name: Deploy the website so the download link and assetlinks are live
+      - name: Deploy the website so assetlinks.json is live
         env:
           SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
