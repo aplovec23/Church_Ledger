@@ -1,0 +1,93 @@
+name: Build Android app (APK)
+
+# Builds a Trusted Web Activity: an Android app that opens the live web app full-screen.
+# Data and updates come from the web app, so the APK only needs rebuilding when its name, icon or address changes.
+# A fresh signing key is made for each build and discarded (no password is stored anywhere).
+# Its fingerprint is added to web/.well-known/assetlinks.json so Android trusts the app to open the site full-screen.
+on:
+  push:
+    branches: [claude/church-tithe-offering-app-k2687a, main]
+    paths: ["android/**", ".github/workflows/android-apk.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: firebase-deploy
+  cancel-in-progress: false
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install Bubblewrap and point it at the runner's JDK 17 and Android SDK
+        run: |
+          npm install -g @bubblewrap/cli@1.21.0
+          mkdir -p ~/.bubblewrap
+          printf '{"jdkPath":"%s","androidSdkPath":"%s"}' "$JAVA_HOME_17_X64" "$ANDROID_HOME" > ~/.bubblewrap/config.json
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Make a one-time signing key
+        working-directory: android
+        run: |
+          PW=$(openssl rand -hex 16)
+          echo "::add-mask::$PW"
+          echo "BUBBLEWRAP_KEYSTORE_PASSWORD=$PW" >> "$GITHUB_ENV"
+          echo "BUBBLEWRAP_KEY_PASSWORD=$PW" >> "$GITHUB_ENV"
+          "$JAVA_HOME_17_X64/bin/keytool" -genkeypair -keystore release.keystore -storetype PKCS12 -alias android \
+            -keyalg RSA -keysize 2048 -validity 10000 -storepass "$PW" -keypass "$PW" -dname "CN=Church Ledger, C=PH"
+          FP=$("$JAVA_HOME_17_X64/bin/keytool" -list -v -keystore release.keystore -storepass "$PW" | sed -n 's/.*SHA256: *//p' | head -1)
+          echo "FINGERPRINT=$FP" >> "$GITHUB_ENV"
+          echo "Signing fingerprint: $FP"
+
+      - name: Generate the Android project
+        working-directory: android
+        run: yes "" | bubblewrap update --skipVersionUpgrade --manifest=./twa-manifest.json
+
+      - name: Build and sign
+        working-directory: android
+        run: |
+          yes "" | bubblewrap build --skipPwaValidation --manifest=./twa-manifest.json
+          ls -la *.apk *.aab
+          rm -f release.keystore
+
+      - name: Add the fingerprint to assetlinks.json and publish the APK on the website
+        run: |
+          mkdir -p web/download web/.well-known
+          cp android/app-release-signed.apk web/download/church-ledger.apk
+          PKG=$(node -p "require('./android/twa-manifest.json').packageId")
+          node -e '
+            const fs = require("fs"), p = "web/.well-known/assetlinks.json";
+            let a = []; try { a = JSON.parse(fs.readFileSync(p, "utf8")); } catch {}
+            let e = a.find((x) => x.target && x.target.package_name === process.argv[1]);
+            if (!e) { e = { relation: ["delegate_permission/common.handle_all_urls"], target: { namespace: "android_app", package_name: process.argv[1], sha256_cert_fingerprints: [] } }; a.push(e); }
+            const f = e.target.sha256_cert_fingerprints; if (!f.includes(process.argv[2])) f.push(process.argv[2]);
+            fs.writeFileSync(p, JSON.stringify(a, null, 2) + "\n");
+          ' "$PKG" "$FINGERPRINT"
+          git config user.name "github-actions"; git config user.email "github-actions@users.noreply.github.com"
+          git add web/download/church-ledger.apk web/.well-known/assetlinks.json
+          git commit -m "Update Android APK" || echo "Nothing to commit"
+          git pull --rebase origin "$GITHUB_REF_NAME" && git push origin "HEAD:$GITHUB_REF_NAME"
+
+      - name: Deploy the website so the download link and assetlinks are live
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          PROJECT=$(node -e "global.window={};require('./web/firebase-config.js');process.stdout.write(window.FIREBASE_CONFIG.projectId)")
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          npx -y firebase-tools@13.29.1 deploy --only hosting --project "$PROJECT" --non-interactive
+          rm -f "$RUNNER_TEMP/sa.json"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: church-ledger-android
+          path: |
+            android/app-release-signed.apk
+            android/app-release-bundle.aab
