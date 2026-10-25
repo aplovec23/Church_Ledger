@@ -1947,7 +1947,7 @@ function sheetOut(w, locked) {
       ${locked ? "" : `<tr class="addrow"><td class="rn"></td><td class="sticky2"><button class="btn add" data-action="add-out">+ Add expense</button></td><td colspan="${online ? 5 : 4}"></td></tr>`}</tbody>
     <tfoot><tr><td class="rn"></td><td class="sticky2 txt">Total</td><td class="calc" id="tot_out">${money(t.disb, false)}</td><td colspan="${online ? 4 : 3}"></td></tr></tfoot>
   </table></div>
-  <details class="panel mid" ${w.transfers.length || incoming.length ? "open" : ""}>
+  <details class="panel mid" id="trBox" ${ui.trOpenFor === w.fund + "|" + w.id && ui.trOpen ? "open" : ""}>
     <summary><b>Move money</b><span class="spacer"></span><span class="num muted">${t.tOut || t.tIn ? `${t.tIn ? "+" + money(t.tIn) : ""} ${t.tOut ? "−" + money(t.tOut) : ""}` : "None"}</span></summary>
     <div class="small muted">Deposits or withdrawals between funds. Not counted as cash in or out.</div>
     ${incoming.length ? `<div>${incoming.map((x) => `<div class="row small"><span>From ${esc(fundName(x.from))} · ${esc(fmtDate(x.date || w.id, { month: "short", day: "numeric" }))}${x.note ? " · " + esc(x.note) : ""}</span><span class="spacer"></span><b class="num" style="color:var(--in)">+${money(x.amount || 0)}</b></div>`).join("")}</div>` : ""}
@@ -2580,7 +2580,8 @@ document.addEventListener("focusout", (e) => {
   }
 });
 // remember Wednesday open/closed at the tap itself, so a refresh in between can't undo it
-document.addEventListener("click", (e) => { const sm = e.target.closest && e.target.closest("#midBox > summary"); if (sm) { ui.midOpenFor = ui.weekId; ui.midOpen = !sm.parentElement.open; } }, true);
+document.addEventListener("click", (e) => { const sm = e.target.closest && e.target.closest("#midBox > summary"); if (sm) { ui.midOpenFor = ui.weekId; ui.midOpen = !sm.parentElement.open; }
+  const ts = e.target.closest && e.target.closest("#trBox > summary"); if (ts) { const w = state.weeks[ui.weekId]; ui.trOpenFor = (w && w.fund) + "|" + ui.weekId; ui.trOpen = !ts.parentElement.open; } }, true);
 document.addEventListener("keydown", (e) => {
   if (acState && document.activeElement === acState.input) {
     const n = acState.items.length;
