@@ -2,7 +2,9 @@ rules_version = '2';
 // Who can use the ledger (people are managed in the app: Settings → Account & members):
 //  - OWNER (below) and anyone given "admin": see and change everything, including people
 //  - people given one or more funds (e.g. ["cash"], ["online"]): see everything, change only those funds
-//  - people given "view": see everything, change nothing
+//  - people given "view" (Pastor) or "viewer": see, change nothing
+//  - "backup" plus funds: emergency entry for those funds
+//  Which tabs each person sees is set in the app (access/members.pages).
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() {
@@ -25,12 +27,12 @@ service cloud.firestore {
     function canEditFund(fund) { return isAdmin() || (isMember() && fund in perms()); }
     // enters at least one fund (not view-only)
     function isEditor() {
-      return isAdmin() || (isMember() && perms().size() > 0 && !perms().hasAll(['view']) && !(perms().size() == 1 && perms()[0] == 'none'));
+      return isAdmin() || (isMember() && perms().size() > 0 && !perms().hasAny(['view', 'viewer', 'none']));
     }
 
     match /access/members {
       allow read: if isMember();
-      allow write: if isAdmin() && request.resource.data.keys().hasOnly(['emails', 'roles', 'names'])
+      allow write: if isAdmin() && request.resource.data.keys().hasOnly(['emails', 'roles', 'names', 'pages'])
                    && request.resource.data.emails is list && request.resource.data.emails.size() <= 100;
     }
     match /settings/{id} {

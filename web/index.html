@@ -170,6 +170,8 @@ main > *, .sheet-box > *, .statement > * { min-width: 0; }
 .gs .gs-n { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .gs table { margin: 4px 0 10px; }
 .gs-month td:first-child { min-width: 140px; }
+.no-dl [data-action=xlsx], .no-dl [data-action=xlsx-range], .no-dl [data-action=givers-dl], .no-dl [data-an-dl], .no-dl [data-action=tithes-xlsx], .no-dl [data-action=giving-xlsx], .no-dl [data-action=drive-week] { display: none !important; }
+.page-ticks { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px 12px; padding: 4px 0 8px; }
 .seg4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .seg4 .btn { padding-left: 4px; padding-right: 4px; min-width: 0; }
 .an-ctl { display: grid; gap: 10px; }
@@ -461,16 +463,39 @@ function stampCounter(w) {
   const def = fundCfg(w.fund || "cash").counted || "";
   if (!w.preparedBy || (w.preparedBy === def && !w.preparedByEmail)) { w.preparedBy = me; w.preparedByEmail = (Fb.user.email || "").toLowerCase(); }
 }
-const seeAllFunds = () => isAdmin() || myPerms().includes("view");
+/** Roles. admin: everything · pastor ("view"): sees everything, changes nothing · viewer: Home and report summaries
+ *  · holder: enters the ticked funds; Home, Report and Givers · backup: emergency entry for the ticked funds, entry tabs only. */
+function myRole() { const p = myPerms(); return p.includes("admin") ? "admin" : p.includes("view") ? "pastor" : p.includes("viewer") ? "viewer" : p.includes("backup") ? "backup" : "holder"; }
+/** What each person can open. The role gives the starting ticks; the admin can change them per person (Settings → People). */
+const PAGES = [["home", "Home"], ["in", "Cash In"], ["out", "Cash Out"], ["sum", "Summary"], ["analysis", "Analysis"], ["givers", "Givers"], ["giving", "Giving summary"], ["download", "Downloads"], ["settings", "Settings"]];
+const ROLE_PAGES = { admin: PAGES.map(([k]) => k), pastor: ["home", "in", "out", "sum", "analysis", "givers", "giving", "download", "settings"],
+  holder: ["home", "in", "out", "sum", "givers", "download", "settings"], backup: ["in", "out"], viewer: ["home", "sum"] };
+function myPages() {
+  if (isAdmin()) return ROLE_PAGES.admin;
+  const e = typeof Fb !== "undefined" && Fb.user ? (Fb.user.email || "").toLowerCase() : "";
+  const own = typeof Fb !== "undefined" && Fb.access && (Fb.access.pages || {})[e];
+  return Array.isArray(own) && own.length ? own : ROLE_PAGES[myRole()];
+}
+const canPage = (k) => myPages().includes(k);
+const VIEW_PAGES = { home: ["home"], report: ["in", "out", "sum"], analysis: ["analysis"], givers: ["givers"], settings: ["settings"] };
+const canView = (v) => (VIEW_PAGES[v] || []).some(canPage);
+const viewOrder = () => ["home", "report", "analysis", "givers", "settings"].filter(canView);
+const reportTabs = () => { const t = ["in", "out", "sum"].filter(canPage); return t.length ? t : ["sum"]; };
+/** Everyone's giving (Givers → Giving summary). */
+const oversight = () => canPage("giving");
+const seeAllFunds = () => ["admin", "pastor", "viewer"].includes(myRole());
 const visibleFunds = () => (seeAllFunds() ? fundIds() : fundIds().filter(canEditFund));
-const canSeeFunds = () => visibleFunds().length > 0;
+const canSeeFunds = () => canPage("analysis");
 /** "all" for people who see every fund, else the funds they enter (the Home and list totals). */
 const myScope = () => (seeAllFunds() ? fundIds() : visibleFunds());
 const normPerms = (r) => (Array.isArray(r) ? r : r === "all" ? ["admin"] : r ? [r] : []);
 function permsLabel(perms) {
   if (perms.includes("admin")) return "Admin";
+  if (perms.includes("view")) return "Pastor (sees everything)";
+  if (perms.includes("viewer")) return "Viewer (Home and summaries)";
   const f = perms.filter((p) => fundIds().includes(p));
-  return f.length ? `Enters ${f.map(fundName).join(", ")}` : "View only";
+  if (!f.length) return "Pastor (sees everything)";
+  return `${perms.includes("backup") ? "Backup for" : "Holds"} ${f.map(fundName).join(", ")}`;
 }
 const weeksOf = (f) => state.funds[f] || (state.funds[f] = {});
 const fundPath = (f, id) => (f === "cash" ? "weeks/" + id : `funds/${f}/weeks/${id}`);
@@ -616,7 +641,7 @@ const Fb = {
   access: { emails: [], roles: {}, names: {} }, perms: ["admin"],
   async loadAccess() {
     try { const s = await this.db.doc("access/members").get(); const d = (s.exists && s.data()) || {};
-      this.access = { emails: d.emails || [], roles: d.roles || {}, names: d.names || {} }; } catch {}
+      this.access = { emails: d.emails || [], roles: d.roles || {}, names: d.names || {}, pages: d.pages || {} }; } catch {}
     const e = (this.user && this.user.email || "").toLowerCase();
     // Signed-in and allowed in, but not on the list: that is the owner (admin)
     this.perms = this.access.emails.includes(e) ? normPerms(this.access.roles[e]) : ["admin"];
@@ -624,9 +649,10 @@ const Fb = {
     return this.access;
   },
   async members() { await this.loadAccess(); return this.access.emails; },
-  async setAccess(emails, roles, names = this.access.names || {}) {
+  async setAccess(emails, roles, names = this.access.names || {}, pages = this.access.pages || {}) {
     const n = Object.fromEntries(Object.entries(names).filter(([e, v]) => emails.includes(e) && v));
-    await this.db.doc("access/members").set({ emails, roles, names: n }); this.access = { emails, roles, names: n };
+    const pg = Object.fromEntries(Object.entries(pages).filter(([e, v]) => emails.includes(e) && Array.isArray(v) && v.length));
+    await this.db.doc("access/members").set({ emails, roles, names: n, pages: pg }); this.access = { emails, roles, names: n, pages: pg };
   },
 };
 
@@ -921,7 +947,7 @@ function weekChecks(w) {
 
 // ---------- rendering ----------
 function setNav() {
-  document.querySelectorAll("#nav button").forEach((b) => { b.setAttribute("aria-current", b.dataset.view === ui.view ? "page" : "false"); if (b.dataset.view === "analysis") b.hidden = !canSeeFunds(); });
+  document.querySelectorAll("#nav button").forEach((b) => { b.setAttribute("aria-current", b.dataset.view === ui.view ? "page" : "false"); b.hidden = !canView(b.dataset.view); });
   $("#brandName").textContent = state.settings.churchName || "Church Weekly Ledger";
   $("#syncBadge").textContent = Fb.on && Fb.user ? Fb.user.email : Store.mode === "db" ? "Shared · saved online" : "Saved on this device";
 }
@@ -930,11 +956,14 @@ function render() {
   setNav();
   const m = $("#main");
   const scrollers = [...m.querySelectorAll(".scroll")].map((s) => s.scrollLeft);
+  if (!canView(ui.view)) { ui.view = viewOrder()[0] || "report"; setNav(); }
+  document.body.classList.toggle("no-dl", !canPage("download"));
   if (ui.view === "home") m.innerHTML = viewHome();
   else if (ui.view === "report") m.innerHTML = viewReport();
   else if (ui.view === "givers") m.innerHTML = viewGivers();
   else if (ui.view === "analysis") m.innerHTML = viewAnalysis();
   else { m.innerHTML = viewSettings(); loadMembers(); }
+  if (!canView("settings") && typeof Fb !== "undefined" && Fb.on && Fb.user) m.insertAdjacentHTML("beforeend", `<section class="panel row small"><span>Signed in as <b>${esc(Fb.user.email)}</b> · ${esc(permsLabel(myPerms()))}</span><span class="spacer"></span><button class="btn small" data-action="sign-out">Sign out</button></section>`);
   m.querySelectorAll(".scroll").forEach((s, i) => { if (scrollers[i]) s.scrollLeft = scrollers[i]; });
   renderMergeBar();
 }
@@ -986,14 +1015,14 @@ function viewHome() {
       <div class="kpi"><span class="label">${one ? `${esc(fundName(one))} balance` : seeAllFunds() ? "Total funds" : "Your funds"}</span><span class="v">${money(t.end)}</span></div>
     </div>
     <div class="funds-line">${bal.map((b) => `<span><b>${esc(b.name)}</b>${b.holder ? ` <span class="muted">(${esc(b.holder)})</span>` : ""} <span class="num">${money(b.end)}</span></span>`).join("")}</div>
-    <div class="row big-actions"><button class="btn primary" data-open-week="${cur}" data-open-fund="${myF}" data-tab="in">Cash In</button>
+    <div class="row big-actions">${!canPage("in") && !canPage("out") ? `<button class="btn primary" data-open-week="${cur}" data-tab="sum">Summary</button>` : `<button class="btn primary" data-open-week="${cur}" data-open-fund="${myF}" data-tab="in">Cash In</button>
       <button class="btn" data-open-week="${cur}" data-open-fund="${myF}" data-tab="out">Cash Out</button>
-      <button class="btn" data-open-week="${cur}" data-open-fund="${myF}" data-tab="sum">Summary</button></div>
+      <button class="btn" data-open-week="${cur}" data-open-fund="${myF}" data-tab="sum">Summary</button>`}</div>
   </section>
   ${prevOpen.length ? `<div class="panel" style="border-color:var(--warn)"><b style="color:var(--warn)">Not submitted yet</b>
     ${prevOpen.map(({ id, f }) => `<div class="row"><span>${fmtDate(id)} · ${esc(fundName(f))}</span><span class="spacer"></span><button class="btn small" data-open-week="${id}" data-open-fund="${f}" data-tab="sum">Finish</button></div>`).join("")}</div>` : ""}
   <section class="panel"><div class="row"><h2 style="flex:1">Reports</h2></div>
-    <div class="row big-actions"><button class="btn primary" data-action="add-past">+ Add past Sunday</button><button class="btn" data-action="xlsx-range">Download</button></div>
+    ${canEditAny() || canPage("download") ? `<div class="row big-actions">${canEditAny() && (canPage("in") || canPage("out")) ? `<button class="btn primary" data-action="add-past">+ Add past Sunday</button>` : ""}${canPage("download") ? `<button class="btn" data-action="xlsx-range">Download</button>` : ""}</div>` : ""}
     <div class="weeks">${list}</div>
     ${allIds.length > 6 ? `<button class="btn ghost" data-action="toggle-all">${ui.showAll ? "Show less" : `Show all (${allIds.length})`}</button>` : ""}</section>`;
 }
@@ -1705,6 +1734,7 @@ function viewReport() {
   const mine = canEditFund(fund), locked = w.status === "submitted" || !mine;
   const ids = [...new Set([...allWeekIds(), id])].sort(), i = ids.indexOf(id);
   if (!seeAllFunds()) ui.sumAll = false;
+  if (!reportTabs().includes(ui.tab)) ui.tab = reportTabs()[0];
   const tab = ui.tab, all = tab === "sum" && ui.sumAll;
   const body = all ? sheetSummaryAll(id) : tab === "in" ? sheetIn(w, locked) : tab === "out" ? sheetOut(w, locked) : sheetSummary(w, locked);
   const fundBar = `<div class="fundbar" role="radiogroup" aria-label="Fund">${visibleFunds().map((f) => `<button class="btn ${!all && f === fund ? "on" : ""}" data-fund-pick="${f}" role="radio" aria-checked="${!all && f === fund}">${esc(fundLabel(f))}</button>`).join("")}
@@ -1723,9 +1753,7 @@ function viewReport() {
   </section>
   <div>
     <div class="tabs" role="tablist">
-      <button role="tab" aria-selected="${tab === "in"}" data-tab-btn="in"><span class="dot in"></span>Cash In</button>
-      <button role="tab" aria-selected="${tab === "out"}" data-tab-btn="out"><span class="dot out"></span>Cash Out</button>
-      <button role="tab" aria-selected="${tab === "sum"}" data-tab-btn="sum"><span class="dot sum"></span>Summary</button>
+      ${[["in", "Cash In"], ["out", "Cash Out"], ["sum", "Summary"]].filter(([k]) => reportTabs().includes(k)).map(([k, l]) => `<button role="tab" aria-selected="${tab === k}" data-tab-btn="${k}"><span class="dot ${k}"></span>${l}</button>`).join("")}
     </div>
     <div class="sheet-box" role="tabpanel">
       ${fundBar}
@@ -1915,8 +1943,8 @@ function sheetSummary(w, locked) {
 }
 
 function viewGivers() {
-  const gvSeg = seeAllFunds() ? `<section class="seg" role="radiogroup" aria-label="Show"><button class="btn ${ui.gvView === "sum" ? "" : "primary"}" data-gv-view="list">Names</button><button class="btn ${ui.gvView === "sum" ? "primary" : ""}" data-gv-view="sum">Giving summary</button></section>` : "";
-  if (ui.gvView === "sum" && seeAllFunds()) return viewGivingSummary(`<section><h1>Givers</h1><div class="small muted">Giving by person · ${seeAllFunds() ? "all funds" : ""}</div></section>${gvSeg}`);
+  const gvSeg = oversight() ? `<section class="seg" role="radiogroup" aria-label="Show"><button class="btn ${ui.gvView === "sum" ? "" : "primary"}" data-gv-view="list">Names</button><button class="btn ${ui.gvView === "sum" ? "primary" : ""}" data-gv-view="sum">Giving summary</button></section>` : "";
+  if (ui.gvView === "sum" && oversight()) return viewGivingSummary(`<section><h1>Givers</h1><div class="small muted">Giving by person · ${seeAllFunds() ? "all funds" : ""}</div></section>${gvSeg}`);
   const q = ui.giverQuery.trim();
   const totals = giverTotals();
   let gs = Object.values(state.givers);
@@ -2129,7 +2157,7 @@ function action(a) {
     case "sign-out": return Fb.signOut();
     case "person-add": return personDialog(null);
     case "add-fund": return addFund();
-    case "tithes-xlsx": return exportTithesXlsx(periodOf(ui.anKind || "year", ui.anKey));
+    case "tithes-xlsx": if (!canPage("download")) return; return exportTithesXlsx(periodOf(ui.anKind || "year", ui.anKey));
     case "giving-xlsx": return exportGivingXlsx();
     case "add-other": return addOther();
     case "app-copy": return downloadAppCopy();
@@ -2248,7 +2276,7 @@ async function loadMembers() {
   const el = $("#memberList"); if (!el || !Fb.on) return;
   try {
     const { emails, roles, names = {} } = await Fb.loadAccess();
-    el.innerHTML = emails.length ? emails.map((e) => `<div class="member"><div class="em"><b>${esc(names[e] || e)}</b>${names[e] ? `<div class="muted">${esc(e)}</div>` : ""}<div class="muted">${esc(permsLabel(normPerms(roles[e])))}</div></div>
+    el.innerHTML = emails.length ? emails.map((e) => `<div class="member"><div class="em"><b>${esc(names[e] || e)}</b>${names[e] ? `<div class="muted">${esc(e)}</div>` : ""}<div class="muted">${esc(permsLabel(normPerms(roles[e])))}${(Fb.access.pages || {})[e] ? " · custom tabs" : ""}</div></div>
       ${isAdmin() ? `<button class="btn small" data-person-edit="${esc(e)}">Change</button><button class="btn small ghost" data-member-del="${esc(e)}">Remove</button>` : ""}</div>`).join("") : "Only you so far.";
   } catch { el.textContent = "Could not load the member list."; }
 }
@@ -2256,32 +2284,43 @@ async function loadMembers() {
 async function personDialog(email) {
   let access; try { access = await Fb.loadAccess(); } catch { return toast("Could not load the member list."); }
   const cur = email ? normPerms(access.roles[email]) : [];
-  const kind = cur.includes("admin") ? "admin" : cur.some((p) => fundIds().includes(p)) ? "funds" : email ? "view" : "funds";
+  const roleOf = (p) => (p.includes("admin") ? "admin" : p.includes("viewer") ? "viewer" : p.includes("backup") ? "backup" : p.some((x) => fundIds().includes(x)) ? "holder" : email ? "pastor" : "holder");
+  const kind = roleOf(cur);
+  const own = (access.pages || {})[email];
+  const ROLES = [["holder", "Holds funds", "Enters the ticked funds. Sees Home, Report and Givers."],
+    ["backup", "Backup (emergency)", "Enters the ticked funds when the holder is away. Entry tabs only."],
+    ["pastor", "Pastor", "Sees everything, including Analysis and giving. Changes nothing."],
+    ["viewer", "Viewer", "Home and report summaries only."],
+    ["admin", "Admin", ""]];
   modal(`<h2>${email ? "Change access" : "Add person"}</h2>
     ${email ? `<div><b>${esc(email)}</b></div>` : `<div class="field"><label class="small" for="pEmail">Google email</label><input id="pEmail" type="email" placeholder="name@gmail.com" autocomplete="off"></div>`}
     <div class="field"><label class="small" for="pName">Name (shown as “Counted” on their reports)</label><input id="pName" value="${esc((access.names || {})[email] || "")}" placeholder="e.g. Ian Sorino" autocomplete="off"></div>
-    <div class="perm-list" role="radiogroup" aria-label="Access">
-      <label class="perm"><input type="radio" name="pk" value="funds" ${kind === "funds" ? "checked" : ""}><span><b>Enters entries</b><span class="muted">Only for the funds ticked below</span></span></label>
-      <div class="fund-ticks" id="pFunds">${fundIds().map((f) => `<label class="tick"><input type="checkbox" value="${f}" ${cur.includes(f) || (!email && f === "cash" && false) ? "checked" : ""}> ${esc(fundName(f))}</label>`).join("")}</div>
-      <label class="perm"><input type="radio" name="pk" value="view" ${kind === "view" ? "checked" : ""}><span><b>View only</b><span class="muted">Can check everything, cannot change anything (e.g. Pastor)</span></span></label>
-      <label class="perm"><input type="radio" name="pk" value="admin" ${kind === "admin" ? "checked" : ""}><span><b>Admin</b></span></label>
+    <div class="perm-list" role="radiogroup" aria-label="Role">
+      ${ROLES.map(([k, l, d]) => `<label class="perm"><input type="radio" name="pk" value="${k}" ${kind === k ? "checked" : ""}><span><b>${l}</b>${d ? `<span class="muted">${d}</span>` : ""}</span></label>`).join("")}
     </div>
+    <div id="pFundBox"><div class="small"><b>Funds</b></div><div class="fund-ticks" id="pFunds">${fundIds().map((f) => `<label class="tick"><input type="checkbox" value="${f}" ${cur.includes(f) ? "checked" : ""}> ${esc(fundName(f))}</label>`).join("")}</div></div>
+    <div id="pPageBox"><div class="small"><b>Can open</b> <span class="muted">(set by the role; change if needed)</span></div>
+      <div class="page-ticks" id="pPages">${PAGES.map(([k, l]) => `<label class="tick"><input type="checkbox" value="${k}"> ${l}</label>`).join("")}</div></div>
     <div class="small" id="pMsg" style="color:var(--out)"></div>
     <div class="row"><span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn primary" id="pSave">${email ? "Save" : "Add"}</button></div>`, (m) => {
-    const sync = () => { const k = m.querySelector("input[name=pk]:checked").value; $("#pFunds", m).hidden = k !== "funds"; };
-    m.querySelectorAll("input[name=pk]").forEach((r) => r.addEventListener("change", sync)); sync();
-    m.querySelectorAll("#pFunds input").forEach((c) => c.addEventListener("change", () => { m.querySelector("input[name=pk][value=funds]").checked = true; sync(); }));
+    const role = () => m.querySelector("input[name=pk]:checked").value;
+    const setPages = (list) => m.querySelectorAll("#pPages input").forEach((c) => (c.checked = list.includes(c.value)));
+    const sync = (fromRole) => { const k = role(); $("#pFundBox", m).hidden = !["holder", "backup"].includes(k); $("#pPageBox", m).hidden = k === "admin"; if (fromRole) setPages(ROLE_PAGES[k]); };
+    m.querySelectorAll("input[name=pk]").forEach((r) => r.addEventListener("change", () => sync(true)));
+    setPages(Array.isArray(own) && own.length ? own : ROLE_PAGES[kind]); sync(false);
     $("#pSave", m).addEventListener("click", async () => {
       const e = email || String($("#pEmail", m).value || "").trim().toLowerCase();
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) return ($("#pMsg", m).textContent = "Enter a valid email address.");
-      const k = m.querySelector("input[name=pk]:checked").value;
-      const funds = [...m.querySelectorAll("#pFunds input:checked")].map((c) => c.value);
-      if (k === "funds" && !funds.length) return ($("#pMsg", m).textContent = "Tick at least one fund, or choose View only.");
-      const perms = k === "admin" ? ["admin"] : k === "view" ? ["view"] : funds;
+      const k = role(), funds = [...m.querySelectorAll("#pFunds input:checked")].map((c) => c.value);
+      if (["holder", "backup"].includes(k) && !funds.length) return ($("#pMsg", m).textContent = "Tick at least one fund.");
+      const pages = [...m.querySelectorAll("#pPages input:checked")].map((c) => c.value);
+      if (k !== "admin" && !pages.length) return ($("#pMsg", m).textContent = "Tick at least one thing they can open.");
+      const perms = k === "admin" ? ["admin"] : k === "pastor" ? ["view"] : k === "viewer" ? ["viewer"] : k === "backup" ? ["backup", ...funds] : funds;
+      const same = k === "admin" || (pages.length === ROLE_PAGES[k].length && pages.every((x) => ROLE_PAGES[k].includes(x)));
       try {
         const a = await Fb.loadAccess(); const list = a.emails.includes(e) ? [...a.emails] : [...a.emails, e];
-        const nm = asTyped($("#pName", m).value);
-        await Fb.setAccess(list, { ...a.roles, [e]: perms }, { ...(a.names || {}), [e]: nm });
+        const pg = { ...(a.pages || {}) }; if (same) delete pg[e]; else pg[e] = pages;
+        await Fb.setAccess(list, { ...a.roles, [e]: perms }, { ...(a.names || {}), [e]: asTyped($("#pName", m).value) }, pg);
         closeModal(); toast(`${e}: ${permsLabel(perms)}`); loadMembers();
       } catch (err) { $("#pMsg", m).textContent = /permission/.test((err && err.code) || "") ? "Only an admin can change people." : "Could not save. Check your connection."; }
     });
@@ -3144,10 +3183,11 @@ function loadSample() {
 // ---------- boot ----------
 (async function boot() {
   await Store.init();
-  { const f = myPerms().find((p) => fundIds().includes(p)); if (f) ui.fund = f; else if (!isAdmin()) { ui.tab = "sum"; ui.sumAll = true; } }
+  { const f = myPerms().find((p) => fundIds().includes(p)); if (f) ui.fund = f; else if (!isAdmin()) { ui.tab = "sum"; ui.sumAll = true; }
+    if (myRole() === "backup") { ui.view = "report"; ui.tab = "in"; } }
   getMcp().then((m) => { ui.hasDrive = !!m; if (m) requestRender(); });
   const hash = (location.hash || "").slice(1);
-  if (["home", "report", "givers", "settings"].includes(hash)) ui.view = hash;
+  if (["home", "report", "givers", "settings", "analysis"].includes(hash) && canView(hash)) ui.view = hash;
   ui.booted = true;
   render();
 })();
