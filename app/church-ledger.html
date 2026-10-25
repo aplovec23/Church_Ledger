@@ -155,7 +155,7 @@ main > *, .sheet-box > *, .statement > * { min-width: 0; }
 .gs .gs-n { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .gs table { margin: 4px 0 10px; }
 .gs-month td:first-child { min-width: 140px; }
-.no-dl [data-action=xlsx], .no-dl [data-action=xlsx-range], .no-dl [data-action=givers-dl], .no-dl [data-an-dl], .no-dl [data-action=tithes-xlsx], .no-dl [data-action=giving-xlsx], .no-dl [data-action=drive-week] { display: none !important; }
+.no-dl [data-action=xlsx], .no-dl [data-action=xlsx-range], .no-dl [data-action=givers-dl], .no-dl [data-an-dl], .no-dl [data-chart-dl], .no-dl [data-action=tithes-xlsx], .no-dl [data-action=giving-xlsx], .no-dl [data-action=drive-week] { display: none !important; }
 .page-ticks { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px 12px; padding: 4px 0 8px; }
 .sig-pad { width: 100%; height: auto; aspect-ratio: 600 / 220; border: 1px dashed var(--line); border-radius: 10px; background: #fff; touch-action: none; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .esig { filter: invert(1); } }
@@ -170,6 +170,7 @@ main > *, .sheet-box > *, .statement > * { min-width: 0; }
 .an-stmt tr.grand td { font-size: 1.1rem; border-top: 2px solid var(--ink); }
 .nav { gap: 0; }
 .nav button { font-size: .9rem; padding-left: 3px; padding-right: 3px; letter-spacing: -0.01em; }
+.segf { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 1fr; }
 .seg4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .seg4 .btn { padding-left: 4px; padding-right: 4px; min-width: 0; }
 .an-ctl { display: grid; gap: 10px; }
@@ -1064,8 +1065,8 @@ function rangeDialog(defaultId) {
   const keyOpts = (k) => periodKeys(k, ids).map((x) => `<option value="${x}">${esc(periodOf(k, x).label)}</option>`).join("");
   modal(`<h2>Download</h2>
     <div class="${pers.length > 2 ? "seg5" : "seg"}" role="radiogroup" aria-label="Period">${pers.map(([k, l]) => `<button class="btn" data-per="${k}" role="radio">${l}</button>`).join("")}</div>
-    <div class="seg" role="radiogroup" aria-label="File type">
-      <button class="btn" data-kind="xlsx" role="radio">Excel</button><button class="btn" data-kind="jpg" role="radio">Image (JPEG)</button></div>
+    <div class="seg segf" role="radiogroup" aria-label="File type">
+      <button class="btn" data-kind="xlsx" role="radio">Excel</button><button class="btn" data-kind="jpg" role="radio">Report picture</button><button class="btn" data-kind="charts" role="radio" id="rgCharts">Charts</button></div>
     <div class="field"><label class="small" for="rgFund">Fund</label><select id="rgFund">${seeAllFunds() ? `<option value="all">All funds (combined)</option>` : ""}${visibleFunds().map((f) => `<option value="${f}" ${ui.view === "report" && !ui.sumAll && ui.tab !== "sum" && f === curFund() ? "" : ""}>${esc(fundLabel(f))}</option>`).join("")}</select></div>
     <div class="field" id="rgMonthBox"><label class="small" for="rgMonth" id="rgMonthLbl">Month</label><select id="rgMonth"></select></div>
     <div class="row" id="rgQuick">${Object.keys(quick).map((k) => `<button class="btn small" data-quick="${k}">${k}</button>`).join("")}</div>
@@ -1076,10 +1077,12 @@ function rangeDialog(defaultId) {
     const from = $("#rgFrom", m), to = $("#rgTo", m);
     const pick = () => { if (kind === "jpg") return [from.value]; let a = from.value, b = to.value; if (a > b) [a, b] = [b, a]; return ids.filter((x) => x >= a && x <= b); };
     const info = () => {
-      if (per !== "week") { const p = periodOf(per, $("#rgMonth", m).value), n = ids.filter((x) => x >= p.from && x <= p.to).length; $("#rgInfo", m).textContent = `Totals · ${n} Sunday${n === 1 ? "" : "s"}${kind === "jpg" ? " · with charts" : per === "month" ? " (each on its own tab)" : " · with analysis sheet"}`; return; }
+      if (per !== "week") { const p = periodOf(per, $("#rgMonth", m).value), n = ids.filter((x) => x >= p.from && x <= p.to).length; $("#rgInfo", m).textContent = kind === "charts" ? `All charts for ${p.label} in one picture` : `Totals · ${n} Sunday${n === 1 ? "" : "s"}${kind === "jpg" ? " · numbers only" : per === "month" ? " (each on its own tab)" : " · with analysis sheet"}`; return; }
       const n = pick().length; $("#rgInfo", m).textContent = kind === "jpg" ? "One picture of this Sunday's statement" : `${n} Sunday${n === 1 ? "" : "s"}`; };
     const seg = (attr, v) => m.querySelectorAll(`[data-${attr}]`).forEach((b) => { const on = b.dataset[attr] === v; b.classList.toggle("primary", on); b.setAttribute("aria-checked", on); });
     const show = () => {
+      if (per === "week" && kind === "charts") kind = "jpg";
+      $("#rgCharts", m).hidden = per === "week" || !canPage("visual");
       seg("kind", kind); seg("per", per);
       const mo = per !== "week";
       if (mo) { const sel = $("#rgMonth", m); const was = sel.dataset.k === per ? sel.value : null; sel.innerHTML = keyOpts(per); sel.dataset.k = per;
@@ -1094,7 +1097,7 @@ function rangeDialog(defaultId) {
     m.querySelectorAll("[data-quick]").forEach((b) => b.addEventListener("click", () => { const [a, z] = quick[b.dataset.quick]; from.value = a; to.value = z; info(); }));
     if (ui.view === "report" && !(ui.tab === "sum" && ui.sumAll)) $("#rgFund", m).value = curFund();
     $("#rgGo", m).addEventListener("click", () => { const sel = pick(), fund = $("#rgFund", m).value; closeModal();
-      if (per !== "week") { const p = periodOf(per, $("#rgMonth", m).value); return kind === "jpg" ? exportPeriodImage(p, fund) : exportPeriodXlsx(p, fund); }
+      if (per !== "week") { const p = periodOf(per, $("#rgMonth", m).value); return kind === "charts" ? exportCharts(p, fund) : kind === "jpg" ? exportPeriodImage(p, fund) : exportPeriodXlsx(p, fund); }
       kind === "jpg" ? exportImage(reportFor(fund, sel[0])) : exportRange(sel, fund); });
   }, { focus: false });
 }
@@ -1501,11 +1504,11 @@ function periodCharts(md, C, W = 640) {
 }
 
 /** Draws the period statement with its charts as a JPEG picture. */
-async function monthImage(md) {
+async function monthImage(md, withCharts = false) {
   try { await document.fonts.ready; } catch {}
   const R = monthRows(md), fund = md.fund, tbl = periodTable(md);
   const W = 1080, P = 56, IW = W - P * 2, sans = '"IBM Plex Sans", "Segoe UI", system-ui, sans-serif', mono = '"IBM Plex Mono", ui-monospace, Menlo, monospace';
-  const charts = periodCharts(md, VIZ_LIGHT, 640);
+  const charts = withCharts ? periodCharts(md, VIZ_LIGHT, 640) : [];
   const imgs = await Promise.all(charts.map(({ svg }) => new Promise((ok) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => ok(null); im.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg); })));
   const chartH = imgs.reduce((a, im) => a + (im ? (im.height / im.width) * IW + 90 : 0), 0);
   const rowH = (k) => (k === "sec" ? 46 : k === "grand" ? 64 : 44);
@@ -1561,6 +1564,39 @@ async function exportPeriodImage(per, fund) {
   saveFile(`${fileBase()}-${fundFile(fund)}-${per.kind === "month" ? "Monthly" : per.kind === "quarter" ? "Quarterly" : per.kind === "half" ? "Midyear" : "Annual"}-${per.key}.jpg`, blob);
 }
 const exportMonthImage = (ym, fund) => exportPeriodImage(periodOf("month", ym), fund);
+
+/** Every chart on the Visualization page (the period charts plus tithes per month). */
+function visualCharts(md, C, W) {
+  const out = periodCharts(md, C, W);
+  if (md.per.kind !== "week") { const ts = titheSummary(md.per, md.fund === "all" ? myScope() : [md.fund]);
+    out.push({ id: "tithes", title: "Tithes per month", svg: chartBalanceBars(ts.rows.map((r) => ({ label: r.label, short: r.label.slice(0, 3), v: r.tithe })), { ...C, bal: C.in }, W) }); }
+  return out;
+}
+const svgImg = (svg) => new Promise((ok) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => ok(null); im.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg); });
+/** Draws charts on a white page with the church, fund and period on top. One chart → PNG, several → JPEG. */
+async function chartsPicture(md, charts) {
+  try { await document.fonts.ready; } catch {}
+  const W = 1200, P = 56, IW = W - P * 2, sans = '"IBM Plex Sans", "Segoe UI", system-ui, sans-serif';
+  const imgs = await Promise.all(charts.map(({ svg }) => svgImg(svg)));
+  const H = P + 130 + imgs.reduce((a, im) => a + (im ? (im.height / im.width) * IW + 80 : 0), 0) + P;
+  const c = document.createElement("canvas"); c.width = W; c.height = H; const g = c.getContext("2d");
+  g.fillStyle = "#ffffff"; g.fillRect(0, 0, W, H); g.fillStyle = "#7a2338"; g.fillRect(0, 0, W, 10);
+  const text = (s, x, y, font, color, align = "left") => { g.font = font; g.fillStyle = color; g.textAlign = align; g.fillText(s, x, y); };
+  text(state.settings.churchName || "Church", W / 2, P + 36, `700 38px ${sans}`, "#1d2230", "center");
+  text(`${charts.length === 1 ? charts[0].title.toUpperCase() : "CHARTS"} · ${md.fund === "all" ? "ALL FUNDS" : fundName(md.fund).toUpperCase()}`, W / 2, P + 78, `600 22px ${sans}`, "#5f6676", "center");
+  text(md.per.label, W / 2, P + 112, `400 24px ${sans}`, "#1d2230", "center");
+  let y = P + 130;
+  charts.forEach(({ title }, i) => { const im = imgs[i]; if (!im) return; if (charts.length > 1) { text(title.toUpperCase(), P, y + 40, `700 22px ${sans}`, "#5f6676"); y += 60; } else y += 20; const h = (im.height / im.width) * IW; g.drawImage(im, P, y, IW, h); y += h + 20; });
+  return new Promise((ok) => c.toBlob(ok, charts.length === 1 ? "image/png" : "image/jpeg", 0.92));
+}
+async function exportCharts(per, fund, onlyId) {
+  const md = periodData(per, fund); if (!md) return toast(`No reports in ${per.label}.`);
+  const all = visualCharts(md, VIZ_LIGHT, 640), charts = onlyId ? all.filter((x) => x.id === onlyId) : all;
+  if (!charts.length) return;
+  const blob = await chartsPicture(md, charts); if (!blob) return toast("Could not make the picture.");
+  const slug = onlyId ? charts[0].title.replace(/[^a-z0-9]+/gi, "-") : "Charts";
+  saveFile(`${fileBase()}-${fundFile(fund)}-${slug}-${per.key}.${onlyId ? "png" : "jpg"}`, blob);
+}
 
 // ---------- Tithes and giving summaries (each entry counted on its own date) ----------
 const rateOf = (k, def) => { const v = parseFloat(String(state.settings[k] ?? "").replace("%", "")); return isFinite(v) && v >= 0 ? v : def; };
@@ -1698,15 +1734,14 @@ function viewAnalysis(mode = "reports") {
     <div class="seg5x" role="radiogroup" aria-label="View by">${PERIOD_KINDS.map(([k, l]) => `<button class="btn ${k === kind ? "primary" : ""}" data-an-kind="${k}" role="radio" aria-checked="${k === kind}">${l}</button>`).join("")}</div>
     <div class="grid2"><div class="field"><label class="small" for="anKey">${PERIOD_KINDS.find(([k]) => k === kind)[1]}</label><select id="anKey" data-an-key>${keys.map((k) => `<option value="${k}" ${k === ui.anKey ? "selected" : ""}>${esc(label(k))}</option>`).join("")}</select></div>
       <div class="field"><label class="small" for="anFund">Fund</label><select id="anFund" data-an-fund ${fundOpts.length < 2 ? "disabled" : ""}>${fundOpts.map((f) => `<option value="${f}" ${f === fund ? "selected" : ""}>${f === "all" ? "All funds" : esc(fundName(f))}</option>`).join("")}</select></div></div>
-    <div class="row">${mode === "visual" ? `<button class="btn primary" data-an-dl="jpg">Download picture (JPEG)</button>` : `<button class="btn primary" data-an-dl="xlsx">Excel</button><button class="btn" data-an-dl="jpg">Image (JPEG)</button><button class="btn" data-action="tithes-xlsx">Tithes Excel</button>`}</div>
+    <div class="row">${mode === "visual" ? `<button class="btn primary" data-an-dl="charts">Download all charts (JPEG)</button>` : `<button class="btn primary" data-an-dl="xlsx">Excel</button><button class="btn" data-an-dl="jpg">Image (JPEG)</button><button class="btn" data-action="tithes-xlsx">Tithes Excel</button>`}</div>
   </section>`;
   if (!md) return head + `<section class="panel small muted">No reports for ${esc(fundName(fund))} in ${esc(per.label)}.</section>`;
   const tFunds = fund === "all" ? myScope() : [fund], ts = titheSummary(per, tFunds), T = ts.total, sr = savRate();
   const cw = Math.round(Math.min(640, Math.max(300, ((document.getElementById("main") || {}).clientWidth || 640) - 48)));
   if (mode === "visual") {
-    const charts = periodCharts(md, VIZ_CSS, cw);
-    const tc = kind === "week" ? "" : `<section class="panel an-chart"><h3>Tithes per month</h3>${chartBalanceBars(ts.rows.map((r) => ({ label: r.label, short: r.label.slice(0, 3), v: r.tithe })), { ...VIZ_CSS, bal: VIZ_CSS.in }, cw)}</section>`;
-    return head + charts.map(({ id, title: t, svg }) => `<section class="panel an-chart"><div class="an-chart-head"><h3>${esc(t)}</h3><div class="an-type" role="radiogroup" aria-label="Chart type">${CHART_TYPES[id].map(([k, l]) => `<button class="btn small ${chartPref(id) === k ? "on" : ""}" data-chart-type="${id}:${k}" role="radio" aria-checked="${chartPref(id) === k}">${l}</button>`).join("")}</div></div>${svg}</section>`).join("") + tc;
+    const charts = visualCharts(md, VIZ_CSS, cw);
+    return head + charts.map(({ id, title: t, svg }) => `<section class="panel an-chart"><div class="an-chart-head"><h3>${esc(t)}</h3><div class="an-type" role="radiogroup" aria-label="Chart type">${(CHART_TYPES[id] || []).map(([k, l]) => `<button class="btn small ${chartPref(id) === k ? "on" : ""}" data-chart-type="${id}:${k}" role="radio" aria-checked="${chartPref(id) === k}">${l}</button>`).join("")}${canPage("download") ? `<button class="btn small" data-chart-dl="${id}" aria-label="Download ${esc(t)}" title="Download this chart">⬇ Save</button>` : ""}</div></div>${svg}</section>`).join("");
   }
   // ---- Reports: numbers only
   const ch = periodChange(md), s = md.s;
@@ -2281,9 +2316,10 @@ document.addEventListener("click", (e) => {
   if (d.gvMonthly != null) { ui.gvMonthly = d.gvMonthly === "1"; return render(); }
   if (d.pk) { const [p, k] = d.pk.split(":"); ui[p + "Kind"] = k; ui[p + "Key"] = periodKeyFor(k, (ui[p + "Ym"] || (reportIds().pop() || todayISO()).slice(0, 7))); return render(); }
   if (d.chartType) { const [id, v] = d.chartType.split(":"); setChartPref(id, v); return render(); }
+  if (d.chartDl) { if (!canPage("download")) return; const k = ui.anKind || "year", f = (seeAllFunds() ? ["all", ...fundIds()] : visibleFunds()).includes(ui.anFund) ? ui.anFund : visibleFunds()[0]; return exportCharts(periodOf(k, ui.anKey), f, d.chartDl); }
   if (d.anDl) { const k = ui.anKind || "year", f = (seeAllFunds() ? ["all", ...fundIds()] : visibleFunds()).includes(ui.anFund) ? ui.anFund : visibleFunds()[0];
     if (k === "week") { const w = reportFor(f, ui.anKey); return d.anDl === "jpg" ? exportImage(w) : exportXlsx(w); }
-    const per = periodOf(k, ui.anKey); return d.anDl === "jpg" ? exportPeriodImage(per, f) : exportPeriodXlsx(per, f); }
+    const per = periodOf(k, ui.anKey); return d.anDl === "charts" ? exportCharts(per, f) : d.anDl === "jpg" ? exportPeriodImage(per, f) : exportPeriodXlsx(per, f); }
   if (d.delTr) return removeRow("transfers", d.delTr);
   if (d.delIn) return removeRow("cashIn", d.delIn);
   if (d.delOut) return removeRow("cashOut", d.delOut);
