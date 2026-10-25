@@ -1932,7 +1932,7 @@ function sheetOut(w, locked) {
       ${locked ? "" : `<tr class="addrow"><td class="rn"></td><td class="sticky2"><button class="btn add" data-action="add-out">+ Add expense</button></td><td colspan="${online ? 5 : 4}"></td></tr>`}</tbody>
     <tfoot><tr><td class="rn"></td><td class="sticky2 txt">Total</td><td class="calc" id="tot_out">${money(t.disb, false)}</td><td colspan="${online ? 4 : 3}"></td></tr></tfoot>
   </table></div>
-  <details class="panel mid" id="trBox" ${ui.trOpenFor === w.fund + "|" + w.id && ui.trOpen ? "open" : ""}>
+  <details class="panel mid" id="trBox" ${(ui.trOpenFor === w.fund + "|" + w.id ? ui.trOpen : w.transfers.length || incoming.length) ? "open" : ""}>
     <summary><b>Move money</b><span class="spacer"></span><span class="num muted">${t.tOut || t.tIn ? `${t.tIn ? "+" + money(t.tIn) : ""} ${t.tOut ? "−" + money(t.tOut) : ""}` : "None"}</span></summary>
     <div class="small muted">Deposits or withdrawals between funds. Not counted as cash in or out.</div>
     ${incoming.length ? `<div>${incoming.map((x) => `<div class="row small"><span>From ${esc(fundName(x.from))} · ${esc(fmtDate(x.date || w.id, { month: "short", day: "numeric" }))}${x.note ? " · " + esc(x.note) : ""}</span><span class="spacer"></span><b class="num" style="color:var(--in)">+${money(x.amount || 0)}</b></div>`).join("")}</div>` : ""}
