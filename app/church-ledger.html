@@ -169,7 +169,7 @@ main > *, .sheet-box > *, .statement > * { min-width: 0; }
 .an-stmt tr.sub td, .an-stmt tr.grand td { font-weight: 700; border-top: 1px solid var(--line); }
 .an-stmt tr.grand td { font-size: 1.1rem; border-top: 2px solid var(--ink); }
 .nav { gap: 0; }
-.nav button { font-size: .9rem; padding-left: 3px; padding-right: 3px; letter-spacing: -0.01em; }
+.nav button { font-size: .88rem; padding-left: 2px; padding-right: 2px; letter-spacing: -0.015em; }
 .segf { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 1fr; }
 .seg4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .seg4 .btn { padding-left: 4px; padding-right: 4px; min-width: 0; }
@@ -341,7 +341,7 @@ textarea { resize: vertical; }
     <nav class="nav" id="nav" aria-label="Main">
       <button data-view="home">Home</button>
       <button data-view="report">Report</button>
-      <button data-view="reports">Reports</button>
+      <button data-view="reports">Summaries</button>
       <button data-view="visual">Visuals</button>
       <button data-view="givers">Givers</button>
       <button data-view="settings">Settings</button>
@@ -467,7 +467,7 @@ function stampCounter(w) {
  *  · holder: enters the ticked funds; Home, Report and Givers · backup: emergency entry for the ticked funds, entry tabs only. */
 function myRole() { const p = myPerms(); return p.includes("admin") ? "admin" : p.includes("view") ? "pastor" : p.includes("viewer") ? "viewer" : p.includes("backup") ? "backup" : "holder"; }
 /** What each person can open. The role gives the starting ticks; the admin can change them per person (Settings → People). */
-const PAGES = [["home", "Home"], ["in", "Cash In"], ["out", "Cash Out"], ["sum", "Summary"], ["reports", "Reports"], ["visual", "Visualization"], ["givers", "Givers"], ["giving", "Giving summary"], ["download", "Downloads"], ["settings", "Settings"]];
+const PAGES = [["home", "Home"], ["in", "Cash In"], ["out", "Cash Out"], ["sum", "Summary"], ["reports", "Summaries"], ["visual", "Visualization"], ["givers", "Givers"], ["giving", "Giving summary"], ["download", "Downloads"], ["settings", "Settings"]];
 const ROLE_PAGES = { admin: PAGES.map(([k]) => k), pastor: ["home", "in", "out", "sum", "reports", "visual", "givers", "giving", "download", "settings"],
   holder: ["home", "in", "out", "sum", "givers", "download", "settings"], backup: ["in", "out"], viewer: ["home", "sum"] };
 function myPages() {
@@ -1718,7 +1718,7 @@ function periodPicker(p) {
 // ---------- Reports page (admin): period statement with charts ----------
 /** Reports (numbers) and Visualization (charts) share the same period and fund controls. */
 function viewAnalysis(mode = "reports") {
-  const title = mode === "visual" ? "Visualization" : "Reports";
+  const title = mode === "visual" ? "Visualization" : "Summaries";
   if (!canPage(mode)) return `<section><h1>${title}</h1><div class="small muted">Ask the admin for access.</div></section>`;
   const fundOpts = seeAllFunds() ? ["all", ...fundIds()] : visibleFunds();
   const fund = fundOpts.includes(ui.anFund) ? ui.anFund : fundOpts[0]; ui.anFund = fund;
