@@ -237,7 +237,6 @@ table.sheet .w-amt { min-width: 112px; }
 table.sheet .w-note { min-width: 150px; }
 table.sheet .w-desc { min-width: 200px; }
 table.sheet .w-date { min-width: 140px; }
-.nowrap { white-space: nowrap; }
 table.sheet .w-acct { min-width: 210px; }
 table.sheet .w-short { min-width: 96px; }
 .namecell { position: relative; display: flex; align-items: center; }
@@ -1140,8 +1139,6 @@ async function statementImage(w) {
   try { await document.fonts.ready; } catch {}
   const t = weekTotals(w), R = statementRows(w, t);
   const givers = w.cashIn.filter((r) => rowTotal(r) > 0).map((r) => ({ name: (r.giverId && state.givers[r.giverId]?.name) || r.name || "No Name", r }));
-  const dated = givers.some(({ r }) => r.date);
-  if (dated) { givers.sort((a, b) => (a.r.date || w.id).localeCompare(b.r.date || w.id)); givers.forEach((x) => { x.name = `${fmtDate(x.r.date || w.id, { month: "short", day: "numeric" })} · ${x.name}`; }); }
   if (t.noNameTotal) givers.push({ name: "No Name", r: w.noName });
   const W = 1080, P = 56, IW = W - P * 2, sans = '"IBM Plex Sans", "Segoe UI", system-ui, sans-serif', mono = '"IBM Plex Mono", ui-monospace, Menlo, monospace';
   const rowH = (k) => (k === "sec" ? 46 : k === "grand" ? 64 : 44);
@@ -1181,7 +1178,7 @@ async function statementImage(w) {
   y += 40;
   // givers table
   if (givers.length) {
-    text(dated ? "GIVERS THIS WEEK" : "SUNDAY GIVERS", P, y + 30, `700 22px ${sans}`, muted); y += 60;
+    text("SUNDAY GIVERS", P, y + 30, `700 22px ${sans}`, muted); y += 60;
     const cols = [["Name", 230], ...IN_COLS.map(([, l]) => [l === "Ministry Support" ? "Ministry" : l, (IW - 230 - 138) / IN_COLS.length]), ["Total", 138]];
     let x = P; g.fillStyle = band; g.fillRect(P, y, IW, 40);
     cols.forEach(([l, cw], i) => { text(l, i ? x + cw - 10 : x + 10, y + 27, `700 19px ${sans}`, ink, i ? "right" : "left", cw - 16); x += cw; }); y += 40;
@@ -1872,11 +1869,10 @@ function sheetIn(w, locked) {
     return `<tr data-row="${r.id}">
       <td class="rn">${locked ? i + 1 : `<button class="minus" data-del-in="${r.id}" aria-label="Remove row ${i + 1}">−</button>`}</td>
       <td class="sticky2 w-name"><div class="namecell"><input id="n_${r.id}" data-in-name="${r.id}" value="${esc(shown)}" placeholder="Name" autocomplete="off" ${dis}>${flag}</div></td>
-      ${online ? `<td class="w-date"><input type="date" id="dt_${r.id}" data-in-date="${r.id}" value="${esc(r.date || "")}" min="${addDays(w.id, -6)}" max="${w.id}" ${dis} aria-label="Date received"></td>` : ""}
       ${IN_COLS.map(([k]) => amtCell(`data-in-amt="${r.id}" data-k="${k}"`, `${k}_${r.id}`, r[k])).join("")}
       <td class="w-note"><input id="on_${r.id}" data-in-note="${r.id}" value="${esc(r.otherNote || "")}" placeholder="${r.other ? "What for?" : ""}" list="otherFunds" ${dis}></td>
       <td class="calc w-amt" data-rowtotal="${r.id}">${money(rowTotal(r), false)}</td>
-      ${online ? `<td class="w-short"><input id="rf_${r.id}" data-in-ref="${r.id}" value="${esc(r.ref || "")}" placeholder="Ref #" ${dis}></td>` : ""}
+      ${online ? `<td class="w-date"><input type="date" id="dt_${r.id}" data-in-date="${r.id}" value="${esc(r.date || "")}" ${dis} aria-label="Date received"></td><td class="w-short"><input id="rf_${r.id}" data-in-ref="${r.id}" value="${esc(r.ref || "")}" placeholder="Ref #" ${dis}></td>` : ""}
     </tr>`;
   }).join("");
   const funds = state.settings.otherFunds || [];
@@ -1890,21 +1886,20 @@ function sheetIn(w, locked) {
       <tbody><tr>${MID_COLS.map(([k]) => amtCell(`data-mw="${k}"`, "mw_" + k, mw[k])).join("")}<td class="calc w-amt" id="mwTotal">${money(t.midTotal, false)}</td></tr></tbody>
     </table></div>
   </details>`}
-  <b>${online ? `Received ${esc(fmtDate(addDays(w.id, -6), { weekday: "short", month: "short", day: "numeric" }))} – ${esc(fmtDate(w.id, { weekday: "short", month: "short", day: "numeric" }))}` : "Sunday"}</b>
-  ${online ? `<div class="small muted">Put the date each tithe or offering was received, including weekdays.</div>` : ""}
+  <b>Sunday</b>
   <datalist id="otherFunds">${funds.map((f) => `<option value="${esc(f)}">`).join("")}</datalist>
   <div class="scroll"><table class="sheet" id="sheetIn">
-    <thead><tr><th class="rn"></th><th class="sticky2">Name</th>${online ? "<th>Date received</th>" : ""}${IN_COLS.map(([, l]) => `<th>${l}</th>`).join("")}<th>Others for</th><th>Total</th>${online ? "<th>Ref #</th>" : ""}</tr></thead>
+    <thead><tr><th class="rn"></th><th class="sticky2">Name</th>${IN_COLS.map(([, l]) => `<th>${l}</th>`).join("")}<th>Others for</th><th>Total</th>${online ? "<th>Date</th><th>Ref #</th>" : ""}</tr></thead>
     <tbody>${rows}
       ${locked ? "" : `<tr class="addrow"><td class="rn"></td><td class="sticky2" colspan="1"><button class="btn add" data-action="add-in">+ Add name</button></td><td colspan="${online ? 9 : 7}">${nnRows ? `<button class="btn small" data-action="merge-nonames" title="Put every unnamed row on the No Name line">⇣ Merge no names (${nnRows})</button> ` : ""}${(w.noNameMerged || []).length ? `<button class="btn small" data-action="unmerge-nonames" title="Bring the merged rows back so names can be added">⇡ Unmerge (${w.noNameMerged.length})</button>` : ""}</td></tr>`}
-      <tr class="special"><td class="rn"></td><td class="sticky2 txt"><b>No Name</b></td>${online ? "<td></td>" : ""}
+      <tr class="special"><td class="rn"></td><td class="sticky2 txt"><b>No Name</b></td>
         ${IN_COLS.map(([k]) => amtCell(`data-nn="${k}"`, "nn_" + k, nn[k])).join("")}
         <td class="w-note"><input id="nn_note" data-nn-note value="${esc(nn.otherNote || "")}" placeholder="${nn.other ? "What for?" : ""}" list="otherFunds" ${dis}></td>
-        <td class="calc" id="nnTotal">${money(t.noNameTotal, false)}</td>${online ? "<td></td>" : ""}</tr>
+        <td class="calc" id="nnTotal">${money(t.noNameTotal, false)}</td>${online ? "<td></td><td></td>" : ""}</tr>
     </tbody>
-    <tfoot><tr><td class="rn"></td><td class="sticky2 txt">Total</td>${online ? "<td></td>" : ""}
+    <tfoot><tr><td class="rn"></td><td class="sticky2 txt">Total</td>
       ${IN_COLS.map(([k]) => `<td class="calc" id="tot_${k}">${money(t.sun[k], false)}</td>`).join("")}<td></td>
-      <td class="calc" id="tot_sun">${money(t.sunTotal, false)}</td>${online ? "<td></td>" : ""}</tr></tfoot>
+      <td class="calc" id="tot_sun">${money(t.sunTotal, false)}</td>${online ? "<td></td><td></td>" : ""}</tr></tfoot>
   </table></div>
   <div class="grandtotal">Total cash in <b class="num" id="tot_all">${money(t.receipts)}</b></div>`;
 }
@@ -1988,10 +1983,7 @@ function weekStatementHTML(w) {
   const stRows = R.map(([l, a, k]) => k === "sec" ? `<tr class="sec"><td colspan="2">${esc(l)}</td></tr>`
     : `<tr class="${k === "item" ? "" : k}${a < 0 ? " neg" : ""}"><td class="${k === "item" ? "ind" : ""}">${esc(l)}</td><td class="a">${money(a)}</td></tr>`).join("");
   const giverRows = w.cashIn.filter((r) => rowTotal(r) > 0).map((r) => ({ name: (r.giverId && state.givers[r.giverId]?.name) || r.name || "(no name)", r }));
-  const dated = giverRows.some(({ r }) => r.date);
-  if (dated) giverRows.sort((a, b) => (a.r.date || w.id).localeCompare(b.r.date || w.id));
   if (t.noNameTotal) giverRows.push({ name: "No Name", r: w.noName });
-  const dayOf = (r) => fmtDate(r.date || w.id, { weekday: "short", month: "short", day: "numeric" });
   const acct = Object.entries(t.byAccount).sort((a, b) => b[1] - a[1]);
   const docs = (all ? w._docs || [] : [w]).filter((d) => d && !d._draft);
   const nComments = docs.reduce((s, d) => s + (d.comments || []).length, 0);
@@ -2004,10 +1996,10 @@ function weekStatementHTML(w) {
       <div><span class="pill ${weekStatus(w).key}">${weekStatus(w).text}</span></div>
     </div>
     <div class="st-scroll"><table class="st">${stRows}</table></div>
-    <div class="panel"><span class="label">${dated ? "Givers this week" : "Sunday givers"}</span>
+    <div class="panel"><span class="label">Sunday givers</span>
       <div class="small">${t.givers} named giver${t.givers === 1 ? "" : "s"}${t.noNameTotal ? ` + No Name ${money(t.noNameTotal)}` : ""}</div>
-      <div class="st-scroll"><table class="st small"><tr class="sec"><td>Name</td>${dated ? "<td>Date</td>" : ""}${IN_COLS.map(([, l]) => `<td class="a">${l === "Ministry Support" ? "Ministry" : l}</td>`).join("")}</tr>
-        ${giverRows.map(({ name, r }) => `<tr><td>${esc(name)}</td>${dated ? `<td class="nowrap">${r === w.noName ? "" : esc(dayOf(r))}</td>` : ""}${IN_COLS.map(([k]) => `<td class="a">${r[k] ? money(r[k], false) : "–"}</td>`).join("")}</tr>`).join("") || `<tr><td colspan="6" class="muted">No entries yet.</td></tr>`}
+      <div class="st-scroll"><table class="st small"><tr class="sec"><td>Name</td>${IN_COLS.map(([, l]) => `<td class="a">${l === "Ministry Support" ? "Ministry" : l}</td>`).join("")}</tr>
+        ${giverRows.map(({ name, r }) => `<tr><td>${esc(name)}</td>${IN_COLS.map(([k]) => `<td class="a">${r[k] ? money(r[k], false) : "–"}</td>`).join("")}</tr>`).join("") || `<tr><td colspan="6" class="muted">No entries yet.</td></tr>`}
       </table></div>
       ${acct.length ? `<span class="label">Cash Out by account</span><table class="st small">${acct.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="a">${money(v)}</td></tr>`).join("")}</table>` : ""}
     </div>
@@ -2515,9 +2507,7 @@ document.addEventListener("input", (e) => {
   }
   if ("inAmt" in d) { const r = w.cashIn.find((x) => x.id === d.inAmt); r[d.k] = Math.max(0, cents(el.value)); Store.saveWeek(w, 500); return refreshInTotals(w, r); }
   if ("inRef" in d) { const r = w.cashIn.find((x) => x.id === d.inRef); r.ref = el.value; return Store.saveWeek(w, 500); }
-  if ("inDate" in d) { const r = w.cashIn.find((x) => x.id === d.inDate);
-    if (el.value && (el.value < addDays(w.id, -6) || el.value > w.id)) { el.value = r.date || ""; return toast(`Pick a date from ${fmtDate(addDays(w.id, -6), { month: "short", day: "numeric" })} to ${fmtDate(w.id, { month: "short", day: "numeric" })}. For other dates, open that week.`); }
-    r.date = el.value; return Store.saveWeek(w, 500); }
+  if ("inDate" in d) { const r = w.cashIn.find((x) => x.id === d.inDate); r.date = el.value; return Store.saveWeek(w, 500); }
   if ("tr" in d) { const x = w.transfers.find((y) => y.id === d.tr); if (!x) return; x[d.k] = d.k === "amount" ? Math.max(0, cents(el.value)) : el.value; return Store.saveWeek(w, 500); }
   if ("inNote" in d) { const r = w.cashIn.find((x) => x.id === d.inNote); r.otherNote = el.value; return Store.saveWeek(w, 500); }
   if ("nn" in d) { w.noName[d.nn] = Math.max(0, cents(el.value)); Store.saveWeek(w, 500); return refreshInTotals(w); }
@@ -3004,7 +2994,7 @@ function buildStatementSheet(w) {
   put(["No.", "Name", ...IN_COLS.map(([, l]) => l), "Total", "Specify (Others)"]);
   const r0 = A.length + 1;
   const rows = w.cashIn.filter((r) => rowTotal(r) > 0 || r.name);
-  rows.forEach((r, i) => { const rr = r0 + i; put([i + 1, ((r.giverId && state.givers[r.giverId]?.name) || r.name || "No Name") + (r.date ? ` (${fmtDate(r.date, { weekday: "short", month: "short", day: "numeric" })})` : ""), ...IN_COLS.map(([k]) => r[k] ? n(r[k]) : null), f(`SUM(C${rr}:G${rr})`, rowTotal(r)), r.otherNote || null]); });
+  rows.forEach((r, i) => { const rr = r0 + i; put([i + 1, (r.giverId && state.givers[r.giverId]?.name) || r.name || "No Name", ...IN_COLS.map(([k]) => r[k] ? n(r[k]) : null), f(`SUM(C${rr}:G${rr})`, rowTotal(r)), r.otherNote || null]); });
   const rn = A.length + 1;
   put([rows.length + 1, "No Name", ...IN_COLS.map(([k]) => w.noName[k] ? n(w.noName[k]) : null), f(`SUM(C${rn}:G${rn})`, t.noNameTotal), w.noName.otherNote || null]);
   const rSunTot = put([null, "Total", ...IN_COLS.map(([k], i) => { const c = String.fromCharCode(67 + i); return f(`SUM(${c}${r0}:${c}${rn})`, t.sun[k]); }), f(`SUM(C${A.length + 1}:G${A.length + 1})`, t.sunTotal)]);
