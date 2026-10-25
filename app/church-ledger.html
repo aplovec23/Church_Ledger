@@ -2058,6 +2058,50 @@ function splitGiver(id, alias) {
   for (const w of allDocs()) { let ch = false; for (const r of w.cashIn) if (r.giverId === id) { if (r.src && normName(r.src) === normName(alias)) { r.giverId = ng.id; r.name = ng.name; ch = true; moved++; } else if (!r.src) left++; } if (ch) Store.saveWeek(w); }
   return { ng, moved, left };
 }
+/** Turn one giver into two people and choose, entry by entry, whose giving it was (or half each). */
+function splitTwoDialog(id) {
+  const g = state.givers[id]; if (!g) return;
+  const rows = allDocs().flatMap((w) => w.cashIn.filter((r) => r.giverId === id && rowTotal(r)).map((r) => ({ w, r }))).sort((a, b) => (a.r.date || a.w.id).localeCompare(b.r.date || b.w.id));
+  const parts = g.name.split(/\s*(?:&|\band\b|\/)\s*/i).filter(Boolean);
+  const guess1 = parts.length > 1 ? titleCase(parts[0]) : g.name, guess2 = parts.length > 1 ? titleCase(parts.slice(1).join(" ")) : "";
+  modal(`<h2>Split ${esc(g.name)}</h2>
+    <div class="small muted">Make two people, then choose whose each entry was. Entries imported from GCash are matched by the name in the file.</div>
+    <div class="grid2"><div class="field"><label class="small" for="s2a">Person 1</label><input id="s2a" value="${esc(guess1)}" placeholder="e.g. James Bryce Pacatang"></div>
+      <div class="field"><label class="small" for="s2b">Person 2</label><input id="s2b" value="${esc(guess2)}" placeholder="e.g. Lara Jean Galvez-Pacatang"></div></div>
+    <div class="row small"><span>Spouses:</span><select id="s2j"><option value="sep">Separate giving</option><option value="joint">Joint giving</option><option value="none">Not a couple</option></select>
+      <span class="spacer"></span><button class="btn small" id="s2auto">Match again</button></div>
+    <div class="st-scroll" style="max-height:340px;overflow:auto"><table class="st small">${rows.map(({ w, r }, i) => `<tr><td>${esc(fmtDate(r.date || w.id, { month: "short", day: "numeric", year: "2-digit" }))}<div class="muted">${esc(fundName(w.fund || "cash"))}${r.src ? " · " + esc(r.src) : ""}</div></td>
+      <td class="a">${money(rowTotal(r), false)}</td><td><select data-s2="${i}"><option value="1">Person 1</option><option value="2">Person 2</option><option value="h">Half each</option></select></td></tr>`).join("")}</table></div>
+    <div class="small" id="s2msg" style="color:var(--out)"></div>
+    <div class="row"><span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn primary" id="s2go">Split</button></div>`, (m) => {
+    const sels = [...m.querySelectorAll("[data-s2]")];
+    const auto = () => { const w1 = words($("#s2a", m).value), w2 = words($("#s2b", m).value);
+      rows.forEach(({ r }, i) => { const src = words(r.src || r.name || ""); const own = (w) => w.filter((x) => !w1.includes(x) || !w2.includes(x)); const a = own(w1).filter((x) => src.includes(x)).length, b = own(w2).filter((x) => src.includes(x)).length; sels[i].value = b > a ? "2" : a > b ? "1" : sels[i].value; }); };
+    function words(n) { return normName(n).split(" ").filter((x) => x.length > 1); }
+    auto(); $("#s2auto", m).addEventListener("click", auto);
+    $("#s2go", m).addEventListener("click", () => {
+      const n1 = asTyped($("#s2a", m).value), n2 = asTyped($("#s2b", m).value);
+      if (!n1 || !n2) return ($("#s2msg", m).textContent = "Enter both names.");
+      const ex = exactGiver(n2); if (ex && ex.id !== id) return ($("#s2msg", m).textContent = `“${ex.name}” is already a giver. Choose another name, or merge later.`);
+      const mode = $("#s2j", m).value;
+      const g2 = { id: uid("g"), name: n2, aliases: [], contact: "", notes: "", createdAt: Date.now() };
+      const g1 = { ...g, name: n1, aliases: [...new Set([...(g.aliases || []), g.name])].filter((a) => normName(a) !== normName(n1) && normName(a) !== normName(n2)) };
+      if (mode !== "none") { g1.spouseId = g2.id; g2.spouseId = g1.id; g1.joint = g2.joint = mode === "joint"; }
+      Store.saveGiver(g1); Store.saveGiver(g2);
+      const touched = new Set();
+      rows.forEach(({ w, r }, i) => {
+        const v = sels[i].value;
+        if (v === "1") { r.name = n1; }
+        else if (v === "2") { r.giverId = g2.id; r.name = n2; }
+        else { const r2 = { ...r, id: uid("r"), giverId: g2.id, name: n2 }; for (const [k] of IN_COLS) { const a = r[k] || 0, h = Math.round(a / 2); r[k] = a - h; r2[k] = h; } r.name = n1; w.cashIn.splice(w.cashIn.indexOf(r) + 1, 0, r2); }
+        touched.add(w);
+      });
+      for (const w of allDocs()) for (const r of w.cashIn) if (r.giverId === id && r.name !== n1) { r.name = n1; touched.add(w); }
+      touched.forEach((w) => Store.saveWeek(w));
+      closeModal(); render(); toast(`Split into ${n1} and ${n2}.`);
+    });
+  }, { focus: false });
+}
 /** A joint couple's giving is shown together; otherwise each person on their own. Returns [key, name]. */
 function giverKeyName(key, name) {
   const g = state.givers[key], sp = g && g.joint && g.spouseId && state.givers[g.spouseId];
@@ -2510,6 +2554,7 @@ function giverDialog(id) {
     <div class="field"><label class="small" for="gAl">Other spellings / nicknames (comma separated)</label><input id="gAl" value="${esc((g.aliases || []).join(", "))}" placeholder="e.g. Bro. Johnny, J. Dela Cruz"></div>
     <div class="grid2"><div class="field"><label class="small" for="gCt">Contact (optional)</label><input id="gCt" value="${esc(g.contact || "")}"></div>
       <div class="field"><label class="small" for="gNt">Notes (optional)</label><input id="gNt" value="${esc(g.notes || "")}"></div></div>
+    ${id && used && canEditAny() ? `<div class="row"><button class="btn small" data-split-two>Split into two people…</button><span class="small muted">e.g. a couple recorded under one name</span></div>` : ""}
     ${id && (g.aliases || []).length ? `<div class="small"><span class="muted">If another person was merged in by mistake, split their name off:</span>
       <div class="row">${g.aliases.map((a) => `<button class="btn small ghost" data-split-alias="${esc(a)}">Split off “${esc(a)}”</button>`).join("")}</div></div>` : ""}
     <div class="grid2"><div class="field"><label class="small" for="gSp">Spouse (optional)</label><select id="gSp"><option value="">None</option>${Object.values(state.givers).filter((x) => x.id !== id).sort((a, b) => a.name.localeCompare(b.name)).map((x) => `<option value="${x.id}" ${g.spouseId === x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></div>
@@ -2522,6 +2567,7 @@ function giverDialog(id) {
     if (!canEditAny()) { m.querySelectorAll("input").forEach((x) => (x.disabled = true)); return; }
     const nameIn = $("#gName", m);
     const spSync = () => { $("#gJointBox", m).hidden = !$("#gSp", m).value; }; $("#gSp", m).addEventListener("change", spSync); spSync();
+    const s2 = m.querySelector("[data-split-two]"); if (s2) s2.addEventListener("click", () => { closeModal(); splitTwoDialog(id); });
     m.querySelectorAll("[data-split-alias]").forEach((b) => b.addEventListener("click", () => { const r = splitGiver(id, b.dataset.splitAlias); closeModal(); render();
       toast(`${r.ng.name} is now a separate giver${r.moved ? ` (${r.moved} entr${r.moved === 1 ? "y" : "ies"} moved)` : ""}. ${r.moved ? "" : "No saved entries had that spelling; re-import the GCash file to sort them."}`); }));
     const warn = () => { const ex = exactGiver(nameIn.value); const s = suggest(nameIn.value, 3).filter((x) => x.g.id !== id);
@@ -3135,7 +3181,7 @@ function matchGiver(name) {
   const ex = exactGiver(name); if (ex) return ex;
   const words = (n) => normName(n).split(" ").filter((x) => x.length > 1);
   const t = words(name); if (!t.length) return null;
-  const fits = (u) => { if (!u.length) return false; const [S, L] = t.length <= u.length ? [t, u] : [u, t]; return S.every((a) => L.includes(a)) && (S.length >= 2 || S[0].length >= 4); };
+  const fits = (u) => { if (!u.length) return false; const [S, L] = t.length <= u.length ? [t, u] : [u, t]; return S.every((a) => L.includes(a)) && (S.length >= 2 || (S[0].length >= 4 && S[0] === L[0] && S[0] === u[0] && S[0] === t[0])); };
   const hits = Object.values(state.givers).filter((g) => giverNames(g).some((n) => fits(words(n))));
   return hits.length === 1 ? hits[0] : null;
 }
