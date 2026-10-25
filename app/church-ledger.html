@@ -935,12 +935,28 @@ function fundBalances(id) {
 }
 function denomList() { return String(state.settings.denominations || "").split(/[,\s]+/).map(Number).filter((n) => n > 0); }
 function countTotal(w) { let s = 0; for (const d of denomList()) s += Math.round(d * 100) * (parseInt((w.count || {})[d]) || 0); return s; }
+// Cash In rows with an amount but no real name (blank, "No Name", "Anonymous"…).
+function noNameRows(w) {
+  return w.cashIn.filter((r) => { const nm = ((r.giverId && state.givers[r.giverId]?.name) || r.name || "").trim();
+    return rowTotal(r) > 0 && (!nm || NO_NAME.test(nm)); });
+}
+// Adds the rows to the week's No Name line (keeping their dates and "Others for" notes) and removes them.
+function mergeIntoNoName(w, rows) {
+  const online = w.fund && w.fund !== "cash"; const notes = [w.noName.otherNote].filter(Boolean);
+  for (const r of rows) {
+    IN_COLS.forEach(([k]) => { if (r[k]) w.noName[k] = (w.noName[k] || 0) + r[k]; });
+    if (online && r.date) { const part = { date: r.date }; IN_COLS.forEach(([k]) => { if (r[k]) part[k] = r[k]; }); (w.noNameParts = w.noNameParts || []).push(part); }
+    if (r.other && r.otherNote && !notes.includes(r.otherNote)) notes.push(r.otherNote);
+  }
+  w.noName.otherNote = notes.join(", ");
+  const gone = new Set(rows); w.cashIn = w.cashIn.filter((x) => !gone.has(x));
+}
 function weekChecks(w) {
   const out = [], t = weekTotals(w);
   const unlinked = w.cashIn.filter((r) => r.name && !r.giverId && rowTotal(r) > 0);
   if (unlinked.length) out.push(`${unlinked.length} giver name(s) not in the Givers list: ${unlinked.map((r) => r.name).slice(0, 4).join(", ")}${unlinked.length > 4 ? "…" : ""}.`);
-  const noName = w.cashIn.filter((r) => !r.name && rowTotal(r) > 0);
-  if (noName.length) out.push(`${noName.length} Cash In row(s) have an amount but no name. Put unnamed giving on the “No Name” line.`);
+  const noName = noNameRows(w);
+  if (noName.length) out.push(`${noName.length} Cash In row(s) have an amount but no name. Tap “Merge no names” on Cash In to put them on the “No Name” line.`);
   const ids = {}; for (const r of w.cashIn) if (r.giverId) { const k = r.giverId + "|" + (r.date || ""); ids[k] = (ids[k] || 0) + 1; }
   const twice = [...new Set(Object.keys(ids).filter((k) => ids[k] > 1).map((k) => state.givers[k.split("|")[0]]?.name || k))];
   if (twice.length) out.push(`Listed more than once: ${twice.join(", ")}. Combine into one row if it is the same giving.`);
@@ -1848,7 +1864,7 @@ function sheetIn(w, locked) {
     </tr>`;
   }).join("");
   const funds = state.settings.otherFunds || [];
-  const nn = w.noName, mw = w.midweek;
+  const nn = w.noName, mw = w.midweek, nnRows = noNameRows(w).length;
   return `
   ${online ? "" : `<details class="panel mid" id="midBox" ${(ui.midOpenFor === w.id ? ui.midOpen : t.midTotal > 0) ? "open" : ""}>
     <summary><b>Wednesday</b><span class="spacer"></span><span class="num muted" id="mwSum">${t.midTotal ? money(t.midTotal) : "None"}</span></summary>
@@ -1863,7 +1879,7 @@ function sheetIn(w, locked) {
   <div class="scroll"><table class="sheet" id="sheetIn">
     <thead><tr><th class="rn"></th><th class="sticky2">Name</th>${IN_COLS.map(([, l]) => `<th>${l}</th>`).join("")}<th>Others for</th><th>Total</th>${online ? "<th>Date</th><th>Ref #</th>" : ""}</tr></thead>
     <tbody>${rows}
-      ${locked ? "" : `<tr class="addrow"><td class="rn"></td><td class="sticky2" colspan="1"><button class="btn add" data-action="add-in">+ Add name</button></td><td colspan="${online ? 9 : 7}"></td></tr>`}
+      ${locked ? "" : `<tr class="addrow"><td class="rn"></td><td class="sticky2" colspan="1"><button class="btn add" data-action="add-in">+ Add name</button></td><td colspan="${online ? 9 : 7}">${nnRows ? `<button class="btn small" data-action="merge-nonames" title="Put every unnamed row on the No Name line">⇣ Merge no names (${nnRows})</button>` : ""}</td></tr>`}
       <tr class="special"><td class="rn"></td><td class="sticky2 txt"><b>No Name</b></td>
         ${IN_COLS.map(([k]) => amtCell(`data-nn="${k}"`, "nn_" + k, nn[k])).join("")}
         <td class="w-note"><input id="nn_note" data-nn-note value="${esc(nn.otherNote || "")}" placeholder="${nn.other ? "What for?" : ""}" list="otherFunds" ${dis}></td>
@@ -2383,6 +2399,11 @@ function action(a) {
         ids.push(r.id); w.cashIn.push(r); } });
       document.getElementById("n_" + ids[0])?.focus(); return;
     }
+    case "merge-nonames": {
+      if (!w) return; const rows = noNameRows(w); if (!rows.length) return toast("No unnamed rows to merge.");
+      const sum = rows.reduce((s, r) => s + rowTotal(r), 0);
+      mutateWeek((w) => mergeIntoNoName(w, rows)); return toast(`Merged ${rows.length} unnamed row${rows.length === 1 ? "" : "s"} (${money(sum)}) into No Name.`);
+    }
     case "add-out": {
       const last = w.cashOut[w.cashOut.length - 1];
       const r = { id: uid("x"), date: last?.date || (todayISO() <= w.id && todayISO() >= addDays(w.id, -6) ? todayISO() : w.id), voucher: nextVoucher(w), description: "", account: "", receivedBy: "", amount: 0 };
@@ -2485,8 +2506,7 @@ document.addEventListener("focusout", (e) => {
       closeAC();
       const w = state.weeks[ui.weekId]; const r = w?.cashIn.find((x) => x.id === el.dataset.inName); if (!r || r.giverId) return;
       if (NO_NAME.test(r.name.trim())) {
-        IN_COLS.forEach(([k]) => { if (r[k]) w.noName[k] = (w.noName[k] || 0) + r[k]; });
-        w.cashIn = w.cashIn.filter((x) => x !== r); Store.saveWeek(w); toast("Moved to the No Name line."); return render();
+        mergeIntoNoName(w, [r]); Store.saveWeek(w); toast("Moved to the No Name line."); return render();
       }
       const typed = r.name.trim();
       if (typed && /[a-z]/i.test(typed)) {
