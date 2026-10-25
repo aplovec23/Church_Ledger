@@ -186,6 +186,8 @@ main > *, .sheet-box > *, .statement > * { min-width: 0; }
 .nav { gap: 0; }
 .nav button { font-size: .88rem; padding-left: 2px; padding-right: 2px; letter-spacing: -0.015em; }
 .segf { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 1fr; }
+.signoff-tot { display: flex; flex-wrap: wrap; gap: 6px 18px; justify-content: center; padding: 6px 0 10px; }
+.signoff-tot b { font-size: 1.05rem; }
 .seg4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .seg4 .btn { padding-left: 4px; padding-right: 4px; min-width: 0; }
 .an-ctl { display: grid; gap: 10px; }
@@ -355,8 +357,8 @@ textarea { resize: vertical; }
     </div>
     <nav class="nav" id="nav" aria-label="Main">
       <button data-view="home">Home</button>
-      <button data-view="report">Report</button>
-      <button data-view="reports">Summaries</button>
+      <button data-view="report">Entries</button>
+      <button data-view="reports">Reports</button>
       <button data-view="visual">Visuals</button>
       <button data-view="givers">Givers</button>
       <button data-view="settings">Settings</button>
@@ -482,26 +484,30 @@ function stampCounter(w) {
  *  · holder: enters the ticked funds; Home, Report and Givers · backup: emergency entry for the ticked funds, entry tabs only. */
 function myRole() { const p = myPerms(); return p.includes("admin") ? "admin" : p.includes("view") ? "pastor" : p.includes("viewer") ? "viewer" : p.includes("backup") ? "backup" : "holder"; }
 /** What each person can open. The role gives the starting ticks; the admin can change them per person (Settings → People). */
-const PAGES = [["home", "Home"], ["in", "Cash In"], ["out", "Cash Out"], ["sum", "Summary"], ["reports", "Summaries"], ["visual", "Visualization"], ["givers", "Givers"], ["giving", "Giving summary"], ["download", "Downloads"], ["settings", "Settings"]];
-const ROLE_PAGES = { admin: PAGES.map(([k]) => k), pastor: ["home", "in", "out", "sum", "reports", "visual", "givers", "giving", "download", "settings"],
-  holder: ["home", "in", "out", "sum", "givers", "download", "settings"], backup: ["in", "out"], viewer: ["home", "sum"] };
+const PAGES = [["home", "Home"], ["in", "Cash In"], ["out", "Cash Out"], ["signoff", "Sign-off"], ["sum", "Weekly report"], ["reports", "Reports (month & year)"], ["visual", "Visualization"], ["givers", "Givers"], ["giving", "Giving summary"], ["download", "Downloads"], ["settings", "Settings"]];
+const ROLE_PAGES = { admin: PAGES.map(([k]) => k), pastor: ["home", "in", "out", "signoff", "sum", "reports", "visual", "givers", "giving", "download", "settings"],
+  holder: ["home", "in", "out", "signoff", "sum", "givers", "download", "settings"], backup: ["in", "out"], viewer: ["home", "sum"] };
 function myPages() {
   if (isAdmin()) return ROLE_PAGES.admin;
   const e = typeof Fb !== "undefined" && Fb.user ? (Fb.user.email || "").toLowerCase() : "";
   const own = typeof Fb !== "undefined" && Fb.access && (Fb.access.pages || {})[e];
   // older ticks said "analysis" for the one combined page
-  return Array.isArray(own) && own.length ? (own.includes("analysis") ? [...own, "reports", "visual"] : own) : ROLE_PAGES[myRole()];
+  if (!Array.isArray(own) || !own.length) return ROLE_PAGES[myRole()];
+  let p = own.includes("analysis") ? [...own, "reports", "visual"] : own;
+  // the old "Summary" tick also covered signing; it now has its own Sign-off tick
+  if (p.includes("sum") && !p.includes("signoff") && ["pastor", "holder", "backup"].includes(myRole())) p = [...p, "signoff"];
+  return p;
 }
 const canPage = (k) => myPages().includes(k);
-const VIEW_PAGES = { home: ["home"], report: ["in", "out", "sum"], reports: ["reports"], visual: ["visual"], givers: ["givers"], settings: ["settings"] };
+const VIEW_PAGES = { home: ["home"], report: ["in", "out", "signoff"], reports: ["reports", "sum"], visual: ["visual"], givers: ["givers"], settings: ["settings"] };
 const canView = (v) => (VIEW_PAGES[v] || []).some(canPage);
 const viewOrder = () => ["home", "report", "reports", "visual", "givers", "settings"].filter(canView);
-const reportTabs = () => { const t = ["in", "out", "sum"].filter(canPage); return t.length ? t : ["sum"]; };
+const reportTabs = () => { const t = [["in", "in"], ["out", "out"], ["signoff", "sum"]].filter(([p]) => canPage(p)).map(([, t]) => t); return t.length ? t : ["in"]; };
 /** Everyone's giving (Givers → Giving summary). */
 const oversight = () => canPage("giving");
 const seeAllFunds = () => ["admin", "pastor", "viewer"].includes(myRole());
 const visibleFunds = () => (seeAllFunds() ? fundIds() : fundIds().filter(canEditFund));
-const canSeeFunds = () => canPage("reports") || canPage("visual");
+const canSeeFunds = () => canView("reports") || canPage("visual");
 /** "all" for people who see every fund, else the funds they enter (the Home and list totals). */
 const myScope = () => (seeAllFunds() ? fundIds() : visibleFunds());
 const normPerms = (r) => (Array.isArray(r) ? r : r === "all" ? ["admin"] : r ? [r] : []);
@@ -1038,9 +1044,7 @@ function viewHome() {
       <div class="kpi"><span class="label">${one ? `${esc(fundName(one))} balance` : seeAllFunds() ? "Total funds" : "Your funds"}</span><span class="v">${money(t.end)}</span></div>
     </div>
     <div class="funds-line">${bal.map((b) => `<span><b>${esc(b.name)}</b>${b.holder ? ` <span class="muted">(${esc(b.holder)})</span>` : ""} <span class="num">${money(b.end)}</span></span>`).join("")}</div>
-    <div class="row big-actions">${!canPage("in") && !canPage("out") ? `<button class="btn primary" data-open-week="${cur}" data-tab="sum">Summary</button>` : `<button class="btn primary" data-open-week="${cur}" data-open-fund="${myF}" data-tab="in">Cash In</button>
-      <button class="btn" data-open-week="${cur}" data-open-fund="${myF}" data-tab="out">Cash Out</button>
-      <button class="btn" data-open-week="${cur}" data-open-fund="${myF}" data-tab="sum">Summary</button>`}</div>
+    <div class="row big-actions">${canPage("in") ? `<button class="btn primary" data-open-week="${cur}" data-open-fund="${myF}" data-tab="in">Cash In</button>` : ""}${canPage("out") ? `<button class="btn" data-open-week="${cur}" data-open-fund="${myF}" data-tab="out">Cash Out</button>` : ""}${canView("reports") ? `<button class="btn ${canPage("in") ? "" : "primary"}" data-open-week="${cur}" data-open-fund="${myF}" data-tab="week">Weekly report</button>` : ""}</div>
   </section>
   ${prevOpen.length ? `<div class="panel" style="border-color:var(--warn)"><b style="color:var(--warn)">Not submitted yet</b>
     ${prevOpen.map(({ id, f }) => `<div class="row"><span>${fmtDate(id)} · ${esc(fundName(f))}</span><span class="spacer"></span><button class="btn small" data-open-week="${id}" data-open-fund="${f}" data-tab="sum">Finish</button></div>`).join("")}</div>` : ""}
@@ -1733,8 +1737,10 @@ function periodPicker(p) {
 // ---------- Reports page (admin): period statement with charts ----------
 /** Reports (numbers) and Visualization (charts) share the same period and fund controls. */
 function viewAnalysis(mode = "reports") {
-  const title = mode === "visual" ? "Visualization" : "Summaries";
-  if (!canPage(mode)) return `<section><h1>${title}</h1><div class="small muted">Ask the admin for access.</div></section>`;
+  const title = mode === "visual" ? "Visualization" : "Reports";
+  if (!canView(mode)) return `<section><h1>${title}</h1><div class="small muted">Ask the admin for access.</div></section>`;
+  const kinds = mode === "reports" && !canPage("reports") ? PERIOD_KINDS.filter(([k]) => k === "week") : PERIOD_KINDS;
+  if (!kinds.some(([k]) => k === ui.anKind)) ui.anKind = kinds.length === 1 ? "week" : ui.anKind;
   const fundOpts = seeAllFunds() ? ["all", ...fundIds()] : visibleFunds();
   const fund = fundOpts.includes(ui.anFund) ? ui.anFund : fundOpts[0]; ui.anFund = fund;
   const ids = reportIds().filter((id) => fund === "all" || (docFor(fund, id) && !docFor(fund, id)._draft));
@@ -1746,7 +1752,7 @@ function viewAnalysis(mode = "reports") {
   const label = (k) => { const p = periodOf(kind, k); return p.label + (p.from <= today && p.to >= today && kind !== "week" ? " · so far" : ""); };
   const head = `<section><h1>${title}</h1><div class="small muted">${esc(per.label)}${ongoing ? ` · up to ${esc(fmtDate(md ? md.ids[md.ids.length - 1] : today, { month: "short", day: "numeric" }))}` : ""}</div></section>
   <section class="panel an-ctl">
-    <div class="seg5x" role="radiogroup" aria-label="View by">${PERIOD_KINDS.map(([k, l]) => `<button class="btn ${k === kind ? "primary" : ""}" data-an-kind="${k}" role="radio" aria-checked="${k === kind}">${l}</button>`).join("")}</div>
+    ${kinds.length > 1 ? `<div class="seg5x" role="radiogroup" aria-label="View by">${kinds.map(([k, l]) => `<button class="btn ${k === kind ? "primary" : ""}" data-an-kind="${k}" role="radio" aria-checked="${k === kind}">${l}</button>`).join("")}</div>` : ""}
     <div class="grid2"><div class="field"><label class="small" for="anKey">${PERIOD_KINDS.find(([k]) => k === kind)[1]}</label><select id="anKey" data-an-key>${keys.map((k) => `<option value="${k}" ${k === ui.anKey ? "selected" : ""}>${esc(label(k))}</option>`).join("")}</select></div>
       <div class="field"><label class="small" for="anFund">Fund</label><select id="anFund" data-an-fund ${fundOpts.length < 2 ? "disabled" : ""}>${fundOpts.map((f) => `<option value="${f}" ${f === fund ? "selected" : ""}>${f === "all" ? "All funds" : esc(fundName(f))}</option>`).join("")}</select></div></div>
     <div class="row">${mode === "visual" ? `<button class="btn primary" data-an-dl="charts">Download all charts (JPEG)</button>` : `<button class="btn primary" data-an-dl="xlsx">Excel</button><button class="btn" data-an-dl="jpg">Image (JPEG)</button><button class="btn" data-action="tithes-xlsx">Tithes Excel</button>`}</div>
@@ -1758,6 +1764,8 @@ function viewAnalysis(mode = "reports") {
     const charts = visualCharts(md, VIZ_CSS, cw);
     return head + charts.map(({ id, title: t, svg }) => `<section class="panel an-chart"><div class="an-chart-head"><h3>${esc(t)}</h3><div class="an-type" role="radiogroup" aria-label="Chart type">${(CHART_TYPES[id] || []).map(([k, l]) => `<button class="btn small ${chartPref(id) === k ? "on" : ""}" data-chart-type="${id}:${k}" role="radio" aria-checked="${chartPref(id) === k}">${l}</button>`).join("")}${canPage("download") ? `<button class="btn small" data-chart-dl="${id}" aria-label="Download ${esc(t)}" title="Download this chart">⬇ Save</button>` : ""}</div></div>${svg}</section>`).join("");
   }
+  // ---- Reports → Week: the full weekly statement (read-only)
+  if (kind === "week") return head + weekStatementHTML(reportFor(fund, ui.anKey));
   // ---- Reports: numbers only
   const ch = periodChange(md), s = md.s;
   const delta = (d, goodUp) => (d == null ? "" : `<span class="an-d ${d === 0 ? "" : (d > 0) === goodUp ? "up" : "down"}">${d > 0 ? "▲" : d < 0 ? "▼" : "•"} ${Math.abs(Math.round(d * 1000) / 10)}%</span>`);
@@ -1809,7 +1817,7 @@ function viewReport() {
   if (!seeAllFunds()) ui.sumAll = false;
   if (!reportTabs().includes(ui.tab)) ui.tab = reportTabs()[0];
   const tab = ui.tab, all = tab === "sum" && ui.sumAll;
-  const body = all ? sheetSummaryAll(id) : tab === "in" ? commentBanner(w) + sheetIn(w, locked) : tab === "out" ? commentBanner(w) + sheetOut(w, locked) : sheetSummary(w, locked);
+  const body = all ? sheetSummaryAll(id) : tab === "in" ? `<div class="row">${weeklyReportBtn()}</div>` + commentBanner(w) + sheetIn(w, locked) : tab === "out" ? `<div class="row">${weeklyReportBtn()}</div>` + commentBanner(w) + sheetOut(w, locked) : sheetSummary(w, locked);
   const fundBar = `<div class="fundbar" role="radiogroup" aria-label="Fund">${visibleFunds().map((f) => `<button class="btn ${!all && f === fund ? "on" : ""}" data-fund-pick="${f}" role="radio" aria-checked="${!all && f === fund}">${esc(fundLabel(f))}</button>`).join("")}
     ${tab === "sum" && seeAllFunds() ? `<button class="btn ${all ? "on" : ""}" data-fund-pick="all" role="radio" aria-checked="${all}">All funds</button>` : ""}</div>`;
   return `
@@ -1826,7 +1834,7 @@ function viewReport() {
   </section>
   <div>
     <div class="tabs" role="tablist">
-      ${[["in", "Cash In"], ["out", "Cash Out"], ["sum", "Summary"]].filter(([k]) => reportTabs().includes(k)).map(([k, l]) => `<button role="tab" aria-selected="${tab === k}" data-tab-btn="${k}"><span class="dot ${k}"></span>${l}</button>`).join("")}
+      ${[["in", "Cash In"], ["out", "Cash Out"], ["sum", "Sign-off"]].filter(([k]) => reportTabs().includes(k)).map(([k, l]) => `<button role="tab" aria-selected="${tab === k}" data-tab-btn="${k}"><span class="dot ${k}"></span>${l}</button>`).join("")}
     </div>
     <div class="sheet-box" role="tabpanel">
       ${fundBar}
@@ -1956,43 +1964,67 @@ function statementRows(w, t) {
 /** The combined report for a Sunday: every fund together, read-only. */
 function sheetSummaryAll(id) { return sheetSummary(consolidated(id), true); }
 
-function sheetSummary(w, locked) {
-  const all = w.fund === "all";
-  const t = weekTotals(w); const checks = all ? fundIds().flatMap((f) => { const d = docFor(f, w.id); return d ? weekChecks(d).map((c) => `${fundName(f)}: ${c}`) : []; }) : weekChecks(w);
-  const dis = locked ? "disabled" : "";
-  const R = statementRows(w, t);
+/** Read-only weekly statement (Reports → Week). */
+function weekStatementHTML(w) {
+  const all = w.fund === "all", t = weekTotals(w), R = statementRows(w, t);
   const stRows = R.map(([l, a, k]) => k === "sec" ? `<tr class="sec"><td colspan="2">${esc(l)}</td></tr>`
     : `<tr class="${k === "item" ? "" : k}${a < 0 ? " neg" : ""}"><td class="${k === "item" ? "ind" : ""}">${esc(l)}</td><td class="a">${money(a)}</td></tr>`).join("");
   const giverRows = w.cashIn.filter((r) => rowTotal(r) > 0).map((r) => ({ name: (r.giverId && state.givers[r.giverId]?.name) || r.name || "(no name)", r }));
   if (t.noNameTotal) giverRows.push({ name: "No Name", r: w.noName });
   const acct = Object.entries(t.byAccount).sort((a, b) => b[1] - a[1]);
-  return `
-  <div class="checks">${checks.length ? checks.map((c) => `<div class="check"><span>⚠</span><span>${esc(c)}</span></div>`).join("") : `<div class="check ok"><span>✓</span><span>Ready to submit</span></div>`}</div>
-  <div class="statement" id="statement">
+  const docs = (all ? w._docs || [] : [w]).filter((d) => d && !d._draft);
+  const nComments = docs.reduce((s, d) => s + (d.comments || []).length, 0);
+  return `<div class="statement" id="statement">
     <div class="st-head">
       <div class="church">${esc(state.settings.churchName || "Church Name")}</div>
       <div class="doc">Statement of Account${all ? " · All funds" : ` · ${esc(fundName(w.fund))}`}</div>
       ${!all && fundCfg(w.fund).holder ? `<div class="small">Held by ${esc(fundCfg(w.fund).holder)}</div>` : ""}
       <div class="small">Sunday Service, ${esc(fmtDate(w.id, { month: "long", day: "numeric", year: "numeric" }))} · Week ${isoWeekNo(w.id)} (${periodLabel(w.id)})</div>
+      <div><span class="pill ${weekStatus(w).key}">${weekStatus(w).text}</span></div>
     </div>
     <div class="st-scroll"><table class="st">${stRows}</table></div>
-
-    <div class="grid2">
-      <div class="panel"><span class="label">Sunday givers</span>
-        <div class="small">${t.givers} named giver${t.givers === 1 ? "" : "s"}${t.noNameTotal ? ` + No Name ${money(t.noNameTotal)}` : ""}</div>
-        <div class="st-scroll"><table class="st small"><tr class="sec"><td>Name</td>${IN_COLS.map(([, l]) => `<td class="a">${l === "Ministry Support" ? "Ministry" : l}</td>`).join("")}</tr>
-          ${giverRows.map(({ name, r }) => `<tr><td>${esc(name)}</td>${IN_COLS.map(([k]) => `<td class="a">${r[k] ? money(r[k], false) : "–"}</td>`).join("")}</tr>`).join("") || `<tr><td colspan="6" class="muted">No entries yet.</td></tr>`}
-        </table></div>
-        ${acct.length ? `<span class="label">Cash Out by account</span><table class="st small">${acct.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="a">${money(v)}</td></tr>`).join("")}</table>` : ""}
-      </div>
+    <div class="panel"><span class="label">Sunday givers</span>
+      <div class="small">${t.givers} named giver${t.givers === 1 ? "" : "s"}${t.noNameTotal ? ` + No Name ${money(t.noNameTotal)}` : ""}</div>
+      <div class="st-scroll"><table class="st small"><tr class="sec"><td>Name</td>${IN_COLS.map(([, l]) => `<td class="a">${l === "Ministry Support" ? "Ministry" : l}</td>`).join("")}</tr>
+        ${giverRows.map(({ name, r }) => `<tr><td>${esc(name)}</td>${IN_COLS.map(([k]) => `<td class="a">${r[k] ? money(r[k], false) : "–"}</td>`).join("")}</tr>`).join("") || `<tr><td colspan="6" class="muted">No entries yet.</td></tr>`}
+      </table></div>
+      ${acct.length ? `<span class="label">Cash Out by account</span><table class="st small">${acct.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="a">${money(v)}</td></tr>`).join("")}</table>` : ""}
     </div>
+    ${all ? `<div class="panel"><span class="label">Signatures per fund</span>
+      <table class="st small"><tr class="sec"><td>Fund</td><td>Counted</td><td>Verified</td><td>Noted</td></tr>
+      ${docs.map((d) => `<tr><td><b>${esc(fundName(d.fund))}</b></td><td>${esc(d.preparedBy || "–")}</td><td>${esc(d.countedBy || "–")}${d.sigs && d.sigs.verified ? " ✓" : ""}</td><td>${esc(d.approvedBy || "–")}${d.sigs && d.sigs.noted ? " ✓" : ""}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">No reports yet.</td></tr>`}</table></div>`
+    : `<div class="sign">
+      <div><span class="line">${esc(w.preparedBy || "")}</span><span>Counted</span></div>
+      <div>${w.sigs && w.sigs.verified ? `<img class="esig" src="${esc(w.sigs.verified.img)}" alt="Signature">` : ""}<span class="line">${esc(w.countedBy || "")}</span><span>Verified</span></div>
+      <div>${w.sigs && w.sigs.noted ? `<img class="esig" src="${esc(w.sigs.noted.img)}" alt="Signature">` : ""}<span class="line">${esc(w.approvedBy || "")}</span><span>Noted</span></div>
+    </div>`}
+    ${w.notes ? `<div class="small"><b>Remarks:</b> ${esc(w.notes)}</div>` : ""}
+  </div>
+  ${canView("report") && canPage("signoff") && docs.length ? `<div class="row"><button class="btn primary" data-goto-signoff="${w.fund}">✍ Sign / comment</button>${nComments ? `<span class="small muted">💬 ${nComments} comment${nComments === 1 ? "" : "s"}</span>` : ""}</div>` : nComments ? `<div class="small muted">💬 ${nComments} comment${nComments === 1 ? "" : "s"} from Admin/Pastor</div>` : ""}`;
+}
+/** A button on Entries pages that opens this Sunday's weekly report. */
+function weeklyReportBtn() { return canView("reports") ? `<button class="btn small" data-goto-week="${ui.weekId}">📄 Weekly report</button>` : ""; }
 
+/** Entries → Sign-off: checks, remarks, signatures, e-signatures, comments and Submit. */
+function sheetSummary(w, locked) {
+  const all = w.fund === "all";
+  const t = weekTotals(w); const checks = all ? fundIds().flatMap((f) => { const d = docFor(f, w.id); return d ? weekChecks(d).map((c) => `${fundName(f)}: ${c}`) : []; }) : weekChecks(w);
+  const dis = locked ? "disabled" : "";
+  const totals = `<div class="signoff-tot"><span>Cash In <b class="num">${money(t.receipts)}</b></span><span>Cash Out <b class="num">${money(t.disb)}</b></span><span>${all ? "Total funds" : w.fund === "cash" ? "Cash on hand" : "Balance"} <b class="num">${money(t.end)}</b></span></div>`;
+  return `
+  <div class="row">${weeklyReportBtn()}</div>
+  <div class="checks">${checks.length ? checks.map((c) => `<div class="check"><span>⚠</span><span>${esc(c)}</span></div>`).join("") : `<div class="check ok"><span>✓</span><span>Ready to submit</span></div>`}</div>
+  <div class="statement">
+    <div class="st-head">
+      <div class="doc">Sign-off${all ? " · All funds" : ` · ${esc(fundName(w.fund))}`}</div>
+      <div class="small">Sunday Service, ${esc(fmtDate(w.id, { month: "long", day: "numeric", year: "numeric" }))}</div>
+    </div>
+    ${totals}
     ${all ? `<div class="panel"><span class="label">Signatures per fund</span>
       <table class="st small"><tr class="sec"><td>Fund</td><td>Counted</td><td>Verified</td><td>Noted</td></tr>
       ${w._docs.map((d) => `<tr><td><b>${esc(fundName(d.fund))}</b></td><td>${esc(d.preparedBy || "–")}</td><td>${esc(d.countedBy || "–")}${d.sigs && d.sigs.verified ? " ✓" : ""}</td><td>${esc(d.approvedBy || "–")}${d.sigs && d.sigs.noted ? " ✓" : ""}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">No reports yet.</td></tr>`}</table></div>
     ${reviewBlock(w)}
-    </div>
-  <div class="row"><button class="btn primary" data-action="xlsx">Download</button></div>` : `
+  </div>` : `
     <div class="panel"><span class="label">Notes & signatures</span>
       <div class="grid2">
         <div class="field"><label class="small" for="beginOv">${w.fund === "cash" ? "Previous Statement Cash On Hand" : `Starting balance · ${esc(fundName(w.fund))}`} ${w.beginOverride == null ? "(carried from the previous report)" : "(entered manually)"}</label>
@@ -2012,8 +2044,7 @@ function sheetSummary(w, locked) {
     </div>
     ${reviewBlock(w)}
   </div>
-  <div class="row"><button class="btn primary" data-action="xlsx">Download</button>
-    ${w.status === "submitted" ? (canEditFund(w.fund) ? `<button class="btn" data-action="reopen">Reopen to edit</button>` : "") : locked ? "" : `<button class="btn" data-action="submit">Submit report</button>`}
+  <div class="row">${w.status === "submitted" ? (canEditFund(w.fund) ? `<button class="btn" data-action="reopen">Reopen to edit</button>` : "") : locked ? "" : `<button class="btn primary" data-action="submit">Submit report</button>`}
     <span class="spacer"></span>${locked ? "" : `<button class="btn danger small" data-action="del-week">Delete this report</button>`}</div>`}`;
 }
 
@@ -2088,7 +2119,7 @@ function reviewBlock(w) {
     </div>`;
 }
 /** A banner on Cash In / Cash Out so fund holders see Admin/Pastor comments. */
-function commentBanner(w) { const n = (w.comments || []).length; return n ? `<button class="panel comment-note" data-tab-btn="sum">💬 ${n} comment${n === 1 ? "" : "s"} from Admin/Pastor on this report. <u>Open Summary</u></button>` : ""; }
+function commentBanner(w) { const n = (w.comments || []).length; return n ? `<button class="panel comment-note" data-tab-btn="sum">💬 ${n} comment${n === 1 ? "" : "s"} from Admin/Pastor on this report. <u>Open Sign-off</u></button>` : ""; }
 
 function viewGivers() {
   const gvSeg = oversight() ? `<section class="seg" role="radiogroup" aria-label="Show"><button class="btn ${ui.gvView === "sum" ? "" : "primary"}" data-gv-view="list">Names</button><button class="btn ${ui.gvView === "sum" ? "primary" : ""}" data-gv-view="sum">Giving summary</button></section>` : "";
@@ -2317,12 +2348,15 @@ document.addEventListener("click", (e) => {
   const d = b.dataset;
   if (d.view) return go(d.view);
   if (d.go) return go(d.go);
+  if (d.openWeek && (d.tab === "week" || !canView("report"))) return go("reports", { anKind: "week", anKey: d.openWeek, anFund: seeAllFunds() ? "all" : d.openFund || curFund() });
   if (d.openWeek) { if (d.openFund) ui.fund = d.openFund; ui.sumAll = false; return go("report", { weekId: d.openWeek, tab: d.tab || ui.tab || "in" }); }
   if (d.weekNav) return go("report", { weekId: d.weekNav });
   if (d.fundPick) { if (d.fundPick === "all") { if (seeAllFunds()) ui.sumAll = true; } else { ui.fund = d.fundPick; ui.sumAll = false; } return render(); }
   if (d.tabBtn) { ui.tab = d.tabBtn; return render(); }
   if (d.anKind) { ui.anKind = d.anKind; ui.anKey = periodKeyFor(d.anKind, ui.anYm || (reportIds().pop() || todayISO()).slice(0, 7)); return render(); }
   if (d.anView) { ui.anView = d.anView; return render(); }
+  if (d.gotoWeek) { const all = ui.view === "report" && ui.tab === "sum" && ui.sumAll; return go("reports", { anKind: "week", anKey: d.gotoWeek, anFund: all ? "all" : curFund() }); }
+  if (d.gotoSignoff) { const f = d.gotoSignoff; if (f === "all") { ui.sumAll = true; } else { ui.fund = f; ui.sumAll = false; } return go("report", { weekId: ui.anKey, tab: "sum" }); }
   if (d.undoJoint) { const g = state.givers[d.undoJoint]; if (!g || !canEditAny()) return; const sp = state.givers[g.spouseId]; Store.saveGiver({ ...g, joint: false }); if (sp) Store.saveGiver({ ...sp, joint: false }); closeModal(); render(); return toast(`${g.name}${sp ? " and " + sp.name : ""}: separate giving again.`); }
   if (d.unlink) { const g = state.givers[d.unlink]; if (!g || !canEditAny()) return; const sp = state.givers[g.spouseId]; const a = { ...g, joint: false }; delete a.spouseId; Store.saveGiver(a); if (sp) { const b2 = { ...sp, joint: false }; delete b2.spouseId; Store.saveGiver(b2); } closeModal(); render(); return toast("Spouse link removed."); }
   if (d.esign || d.unsign) { const w = reportFor(ui.tab === "sum" && ui.sumAll ? "all" : curFund(), ui.weekId); const docs = (w.fund === "all" ? w._docs || [] : [w]).filter((x) => !x._draft); return d.esign ? eSign(d.esign, docs) : unSign(d.unsign, docs); }
