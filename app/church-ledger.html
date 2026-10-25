@@ -2079,9 +2079,10 @@ async function mySignature() {
 }
 /** Draw your signature once; it is kept for later reports. */
 function signaturePad(onSaved) {
-  modal(`<h2>Your signature</h2><div class="small muted">Sign with your finger. It is saved to your account and used when you e-sign reports.</div>
+  modal(`<h2>Your signature</h2><div class="small muted">Sign with your finger, or upload a picture of your signature (PNG). It is saved to your account and used when you e-sign reports.</div>
     <canvas id="sigPad" class="sig-pad" width="600" height="220" aria-label="Signature pad"></canvas>
-    <div class="row"><button class="btn" id="sigClear">Clear</button><span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn primary" id="sigSave">Save signature</button></div>`, (m) => {
+    <input type="file" id="sigFile" accept="image/png" hidden>
+    <div class="row"><button class="btn" id="sigClear">Clear</button><button class="btn" id="sigUpload">Upload PNG</button><span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn primary" id="sigSave">Save signature</button></div>`, (m) => {
     const c = $("#sigPad", m), g = c.getContext("2d"); let down = false, drawn = false;
     g.lineWidth = 4; g.lineCap = "round"; g.lineJoin = "round"; g.strokeStyle = "#1d2230";
     const pt = (e) => { const r = c.getBoundingClientRect(); return [((e.clientX - r.left) * c.width) / r.width, ((e.clientY - r.top) * c.height) / r.height]; };
@@ -2089,6 +2090,25 @@ function signaturePad(onSaved) {
     c.addEventListener("pointermove", (e) => { if (!down) return; const [x, y] = pt(e); g.lineTo(x, y); g.stroke(); drawn = true; e.preventDefault(); });
     ["pointerup", "pointercancel"].forEach((t) => c.addEventListener(t, () => (down = false)));
     $("#sigClear", m).addEventListener("click", () => { g.clearRect(0, 0, c.width, c.height); drawn = false; });
+    $("#sigUpload", m).addEventListener("click", () => $("#sigFile", m).click());
+    $("#sigFile", m).addEventListener("change", (e) => {
+      const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+      if (f.type !== "image/png" && !/\.png$/i.test(f.name)) return toast("Please choose a PNG file.");
+      if (f.size > 5 * 1024 * 1024) return toast("That picture is too big (over 5 MB).");
+      const url = URL.createObjectURL(f), im = new Image();
+      im.onerror = () => { URL.revokeObjectURL(url); toast("Could not open that picture."); };
+      im.onload = () => {
+        URL.revokeObjectURL(url);
+        // fit the picture inside the pad, keeping its shape
+        const k = Math.min((c.width - 20) / im.width, (c.height - 20) / im.height), w = im.width * k, h = im.height * k;
+        g.clearRect(0, 0, c.width, c.height); g.drawImage(im, (c.width - w) / 2, (c.height - h) / 2, w, h);
+        // make a white or light paper background see-through, so it sits cleanly on the sign line
+        const px = g.getImageData(0, 0, c.width, c.height), a = px.data;
+        for (let i = 0; i < a.length; i += 4) if (a[i] > 225 && a[i + 1] > 225 && a[i + 2] > 225) a[i + 3] = 0;
+        g.putImageData(px, 0, 0); drawn = true; toast("Picture loaded. Tap Save signature.");
+      };
+      im.src = url;
+    });
     $("#sigSave", m).addEventListener("click", async () => {
       if (!drawn) return toast("Draw your signature first.");
       const img = c.toDataURL("image/png");
