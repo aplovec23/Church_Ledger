@@ -960,11 +960,23 @@ function mergeIntoNoName(w, rows) {
   const online = w.fund && w.fund !== "cash"; const notes = [w.noName.otherNote].filter(Boolean);
   for (const r of rows) {
     IN_COLS.forEach(([k]) => { if (r[k]) w.noName[k] = (w.noName[k] || 0) + r[k]; });
-    if (online && r.date) { const part = { date: r.date }; IN_COLS.forEach(([k]) => { if (r[k]) part[k] = r[k]; }); (w.noNameParts = w.noNameParts || []).push(part); }
+    if (online && r.date) { const part = { date: r.date, m: r.id }; IN_COLS.forEach(([k]) => { if (r[k]) part[k] = r[k]; }); (w.noNameParts = w.noNameParts || []).push(part); }
     if (r.other && r.otherNote && !notes.includes(r.otherNote)) notes.push(r.otherNote);
+    (w.noNameMerged = w.noNameMerged || []).push({ ...r, _prevNote: w.noName.otherNote || "" });
   }
   w.noName.otherNote = notes.join(", ");
   const gone = new Set(rows); w.cashIn = w.cashIn.filter((x) => !gone.has(x));
+}
+// Undo: takes the merged rows back off the No Name line and puts them back on Cash In, so names can be added.
+function unmergeNoName(w) {
+  const rows = w.noNameMerged || []; if (!rows.length) return { n: 0, short: false };
+  let short = false; const ids = new Set(rows.map((r) => r.id));
+  for (const r of rows) IN_COLS.forEach(([k]) => { if (!r[k]) return; const left = (w.noName[k] || 0) - r[k]; if (left < 0) short = true; w.noName[k] = Math.max(0, left); });
+  if (w.noNameParts) { w.noNameParts = w.noNameParts.filter((p) => !ids.has(p.m)); if (!w.noNameParts.length) delete w.noNameParts; }
+  w.noName.otherNote = w.noName.other ? rows[0]._prevNote || "" : "";
+  for (const { _prevNote, ...r } of rows) w.cashIn.push(r);
+  delete w.noNameMerged;
+  return { n: rows.length, short };
 }
 function weekChecks(w) {
   const out = [], t = weekTotals(w);
@@ -1894,7 +1906,7 @@ function sheetIn(w, locked) {
   <div class="scroll"><table class="sheet" id="sheetIn">
     <thead><tr><th class="rn"></th><th class="sticky2">Name</th>${IN_COLS.map(([, l]) => `<th>${l}</th>`).join("")}<th>Others for</th><th>Total</th>${online ? "<th>Date</th><th>Ref #</th>" : ""}</tr></thead>
     <tbody>${rows}
-      ${locked ? "" : `<tr class="addrow"><td class="rn"></td><td class="sticky2" colspan="1"><button class="btn add" data-action="add-in">+ Add name</button></td><td colspan="${online ? 9 : 7}">${nnRows ? `<button class="btn small" data-action="merge-nonames" title="Put every unnamed row on the No Name line">⇣ Merge no names (${nnRows})</button>` : ""}</td></tr>`}
+      ${locked ? "" : `<tr class="addrow"><td class="rn"></td><td class="sticky2" colspan="1"><button class="btn add" data-action="add-in">+ Add name</button></td><td colspan="${online ? 9 : 7}">${nnRows ? `<button class="btn small" data-action="merge-nonames" title="Put every unnamed row on the No Name line">⇣ Merge no names (${nnRows})</button> ` : ""}${(w.noNameMerged || []).length ? `<button class="btn small" data-action="unmerge-nonames" title="Bring the merged rows back so names can be added">⇡ Unmerge (${w.noNameMerged.length})</button>` : ""}</td></tr>`}
       <tr class="special"><td class="rn"></td><td class="sticky2 txt"><b>No Name</b></td>
         ${IN_COLS.map(([k]) => amtCell(`data-nn="${k}"`, "nn_" + k, nn[k])).join("")}
         <td class="w-note"><input id="nn_note" data-nn-note value="${esc(nn.otherNote || "")}" placeholder="${nn.other ? "What for?" : ""}" list="otherFunds" ${dis}></td>
@@ -2418,6 +2430,11 @@ function action(a) {
       if (!w) return; const rows = noNameRows(w); if (!rows.length) return toast("No unnamed rows to merge.");
       const sum = rows.reduce((s, r) => s + rowTotal(r), 0);
       mutateWeek((w) => mergeIntoNoName(w, rows)); return toast(`Merged ${rows.length} unnamed row${rows.length === 1 ? "" : "s"} (${money(sum)}) into No Name.`);
+    }
+    case "unmerge-nonames": {
+      if (!w || !(w.noNameMerged || []).length) return toast("Nothing to unmerge.");
+      let res; mutateWeek((w) => { res = unmergeNoName(w); });
+      return toast(`Brought back ${res.n} row${res.n === 1 ? "" : "s"} from No Name. Type the names in.${res.short ? " The No Name line was changed after merging, so check its amounts." : ""}`);
     }
     case "add-out": {
       const last = w.cashOut[w.cashOut.length - 1];
