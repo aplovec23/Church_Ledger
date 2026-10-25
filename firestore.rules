@@ -45,15 +45,27 @@ service cloud.firestore {
       allow read: if isMember();
       allow write: if isEditor();
     }
+    // Pastors may only add e-signatures and comments to existing reports
+    function isPastor() { return isMember() && 'view' in perms(); }
+    function reviewOnly() {
+      return isPastor() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['sigs', 'comments', 'approvedBy']);
+    }
     // Cash fund reports
     match /weeks/{id} {
       allow read: if isMember();
       allow write: if canEditFund('cash');
+      allow update: if reviewOnly();
     }
     // Other funds' reports (e.g. funds/online/weeks/2026-11-01)
     match /funds/{fund}/weeks/{id} {
       allow read: if isMember();
       allow write: if canEditFund(fund);
+      allow update: if reviewOnly();
+    }
+    // Each person's saved e-signature (only they can change it)
+    match /signatures/{who} {
+      allow read: if isMember();
+      allow write: if isMember() && who == email();
     }
     // everything else is closed
   }

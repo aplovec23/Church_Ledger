@@ -172,6 +172,13 @@ main > *, .sheet-box > *, .statement > * { min-width: 0; }
 .gs-month td:first-child { min-width: 140px; }
 .no-dl [data-action=xlsx], .no-dl [data-action=xlsx-range], .no-dl [data-action=givers-dl], .no-dl [data-an-dl], .no-dl [data-action=tithes-xlsx], .no-dl [data-action=giving-xlsx], .no-dl [data-action=drive-week] { display: none !important; }
 .page-ticks { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px 12px; padding: 4px 0 8px; }
+.sig-pad { width: 100%; height: auto; aspect-ratio: 600 / 220; border: 1px dashed var(--line); border-radius: 10px; background: #fff; touch-action: none; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .esig { filter: invert(1); } }
+.esig { display: block; height: 52px; max-width: 100%; margin: 0 auto -6px; object-fit: contain; }
+.review .comment { border-top: 1px solid var(--grid); padding: 8px 0; display: grid; gap: 2px; }
+.review .comment > .small { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.review .comment button { margin-left: auto; }
+.comment-note { display: block; width: 100%; text-align: left; font: inherit; background: var(--sheet); cursor: pointer; border-color: var(--warn); color: var(--warn); }
 .seg4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .seg4 .btn { padding-left: 4px; padding-right: 4px; min-width: 0; }
 .an-ctl { display: grid; gap: 10px; }
@@ -735,6 +742,12 @@ const Store = {
   },
   saveSettings() { this.write("settings/main", state.settings); },
   saveGiver(g) { state.givers[g.id] = g; this.write("givers/" + g.id, g); },
+  /** Change only some fields of a saved report (e-signatures, comments): Pastors may change these and nothing else. */
+  patchWeek(w, fields) {
+    const f = w.fund || "cash"; Object.assign(w, fields); weeksOf(f)[w.id] = w;
+    if (this.mode !== "db") return this.saveLocal();
+    this.db.doc(fundPath(f, w.id)).update(clone(fields)).catch(() => toast("Could not save. Check your connection."));
+  },
   deleteGiver(id) { delete state.givers[id]; this.remove("givers/" + id); },
   saveWeek(w, delay = 0) {
     delete w._draft;
@@ -1102,7 +1115,10 @@ async function statementImage(w) {
   const rowH = (k) => (k === "sec" ? 46 : k === "grand" ? 64 : 44);
   let H = P + 150 + R.reduce((s, [, , k]) => s + rowH(k), 0) + 40;
   if (givers.length) H += 60 + 40 + givers.length * 38 + 30;
-  H += (w.fund === "all" ? Math.max(1, (w._docs || []).length) * 140 : 130) + P;
+  const sigDocs = w.fund === "all" ? w._docs || [] : [w];
+  const sigImgs = await Promise.all(sigDocs.map((d) => Promise.all(["verified", "noted"].map((l) => new Promise((ok) => { const src = d.sigs && d.sigs[l] && d.sigs[l].img; if (!src) return ok(null); const im = new Image(); im.onload = () => ok(im); im.onerror = () => ok(null); im.src = src; })))));
+  const sigH = sigImgs.some((x) => x.some(Boolean)) ? 70 : 0;
+  H += (w.fund === "all" ? Math.max(1, (w._docs || []).length) * (140 + sigH) : 130 + sigH) + P;
   const c = document.createElement("canvas"); c.width = W; c.height = H;
   const g = c.getContext("2d");
   const ink = "#1d2230", muted = "#5f6676", line = "#d9dde5", band = "#eef0f4", accent = "#7a2338", red = "#a3361f";
@@ -1148,9 +1164,11 @@ async function statementImage(w) {
   // signatures (one set per fund on the combined report)
   const sets = w.fund === "all" ? (w._docs || []).map((d) => [fundName(d.fund), d]) : [[null, w]];
   const sw = (IW - 40) / 3;
-  sets.forEach(([label, d]) => {
+  sets.forEach(([label, d], si) => {
     if (label) { text(label.toUpperCase(), P, y + 24, `700 18px ${sans}`, muted); y += 20; }
     const sig = [["Counted", d.preparedBy], ["Verified", d.countedBy], ["Noted", d.approvedBy]];
+    const imgs = [null, ...(sigImgs[si] || [])];
+    if (sigH) { imgs.forEach((im, i) => { if (!im) return; const x = P + i * (sw + 20), h = 90, w2 = Math.min(sw, (im.width / im.height) * h); g.drawImage(im, x + (sw - w2) / 2, y + 2, w2, h); }); y += sigH; }
     sig.forEach(([l, v], i) => { const x = P + i * (sw + 20); g.fillStyle = ink; g.fillRect(x, y + 70, sw, 2);
       text(v || "", x + sw / 2, y + 60, `600 22px ${sans}`, ink, "center", sw); text(l, x + sw / 2, y + 100, `400 18px ${sans}`, muted, "center", sw); });
     y += 120;
@@ -1610,7 +1628,7 @@ function givingSummary(per, kind) {
   const e = givingEntries(per.from, per.to).filter((x) => (kind === "all" ? rowTotal(x) : x[kind]) > 0);
   const amt = (x) => (kind === "all" ? rowTotal(x) : x[kind]);
   const per1 = {};
-  for (const x of e) { const p = (per1[x.key] = per1[x.key] || { key: x.key, name: x.name, total: 0, cols: {}, list: [] }); p.total += amt(x); for (const [k] of IN_COLS) p.cols[k] = (p.cols[k] || 0) + x[k]; p.list.push(x); }
+  for (const x of e) { const [ck, cn] = giverKeyName(x.key, x.name); const p = (per1[ck] = per1[ck] || { key: ck, name: cn, total: 0, cols: {}, list: [] }); p.total += amt(x); for (const [k] of IN_COLS) p.cols[k] = (p.cols[k] || 0) + x[k]; p.list.push(x); }
   const people = Object.values(per1).sort((a, b) => a.key.startsWith("~") - b.key.startsWith("~") || b.total - a.total || a.name.localeCompare(b.name));
   return { people, total: people.reduce((s, p) => s + p.total, 0), amt };
 }
@@ -1736,7 +1754,7 @@ function viewReport() {
   if (!seeAllFunds()) ui.sumAll = false;
   if (!reportTabs().includes(ui.tab)) ui.tab = reportTabs()[0];
   const tab = ui.tab, all = tab === "sum" && ui.sumAll;
-  const body = all ? sheetSummaryAll(id) : tab === "in" ? sheetIn(w, locked) : tab === "out" ? sheetOut(w, locked) : sheetSummary(w, locked);
+  const body = all ? sheetSummaryAll(id) : tab === "in" ? commentBanner(w) + sheetIn(w, locked) : tab === "out" ? commentBanner(w) + sheetOut(w, locked) : sheetSummary(w, locked);
   const fundBar = `<div class="fundbar" role="radiogroup" aria-label="Fund">${visibleFunds().map((f) => `<button class="btn ${!all && f === fund ? "on" : ""}" data-fund-pick="${f}" role="radio" aria-checked="${!all && f === fund}">${esc(fundLabel(f))}</button>`).join("")}
     ${tab === "sum" && seeAllFunds() ? `<button class="btn ${all ? "on" : ""}" data-fund-pick="all" role="radio" aria-checked="${all}">All funds</button>` : ""}</div>`;
   return `
@@ -1916,7 +1934,8 @@ function sheetSummary(w, locked) {
 
     ${all ? `<div class="panel"><span class="label">Signatures per fund</span>
       <table class="st small"><tr class="sec"><td>Fund</td><td>Counted</td><td>Verified</td><td>Noted</td></tr>
-      ${w._docs.map((d) => `<tr><td><b>${esc(fundName(d.fund))}</b></td><td>${esc(d.preparedBy || "–")}</td><td>${esc(d.countedBy || "–")}</td><td>${esc(d.approvedBy || "–")}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">No reports yet.</td></tr>`}</table></div>
+      ${w._docs.map((d) => `<tr><td><b>${esc(fundName(d.fund))}</b></td><td>${esc(d.preparedBy || "–")}</td><td>${esc(d.countedBy || "–")}${d.sigs && d.sigs.verified ? " ✓" : ""}</td><td>${esc(d.approvedBy || "–")}${d.sigs && d.sigs.noted ? " ✓" : ""}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">No reports yet.</td></tr>`}</table></div>
+    ${reviewBlock(w)}
     </div>
   <div class="row"><button class="btn primary" data-action="xlsx">Download</button></div>` : `
     <div class="panel"><span class="label">Notes & signatures</span>
@@ -1933,14 +1952,88 @@ function sheetSummary(w, locked) {
     </div>
     <div class="sign">
       <div><span class="line">${esc(w.preparedBy || "")}</span><span>Counted</span></div>
-      <div><span class="line">${esc(w.countedBy || "")}</span><span>Verified</span></div>
-      <div><span class="line">${esc(w.approvedBy || "")}</span><span>Noted</span></div>
+      <div>${w.sigs && w.sigs.verified ? `<img class="esig" src="${esc(w.sigs.verified.img)}" alt="Signature">` : ""}<span class="line">${esc(w.countedBy || "")}</span><span>Verified</span></div>
+      <div>${w.sigs && w.sigs.noted ? `<img class="esig" src="${esc(w.sigs.noted.img)}" alt="Signature">` : ""}<span class="line">${esc(w.approvedBy || "")}</span><span>Noted</span></div>
     </div>
+    ${reviewBlock(w)}
   </div>
   <div class="row"><button class="btn primary" data-action="xlsx">Download</button>
     ${w.status === "submitted" ? (canEditFund(w.fund) ? `<button class="btn" data-action="reopen">Reopen to edit</button>` : "") : locked ? "" : `<button class="btn" data-action="submit">Submit report</button>`}
     <span class="spacer"></span>${locked ? "" : `<button class="btn danger small" data-action="del-week">Delete this report</button>`}</div>`}`;
 }
+
+// ---------- E-signatures and reviewer comments ----------
+/** Who may e-sign a line: Verified = admin; Noted = Pastor or admin. Comments: Pastor or admin. */
+const canSign = (line) => typeof Fb !== "undefined" && Fb.on && !!Fb.user && (isAdmin() || (line === "noted" && myRole() === "pastor"));
+const canComment = () => typeof Fb !== "undefined" && Fb.on && !!Fb.user && (isAdmin() || myRole() === "pastor");
+const SIG_FIELD = { verified: "countedBy", noted: "approvedBy" };
+async function mySignature() {
+  if (Fb._sig !== undefined) return Fb._sig;
+  try { const d = await Fb.db.doc("signatures/" + Fb.user.email.toLowerCase()).get(); Fb._sig = (d.exists && d.data().img) || null; } catch { Fb._sig = null; }
+  return Fb._sig;
+}
+/** Draw your signature once; it is kept for later reports. */
+function signaturePad(onSaved) {
+  modal(`<h2>Your signature</h2><div class="small muted">Sign with your finger. It is saved to your account and used when you e-sign reports.</div>
+    <canvas id="sigPad" class="sig-pad" width="600" height="220" aria-label="Signature pad"></canvas>
+    <div class="row"><button class="btn" id="sigClear">Clear</button><span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn primary" id="sigSave">Save signature</button></div>`, (m) => {
+    const c = $("#sigPad", m), g = c.getContext("2d"); let down = false, drawn = false;
+    g.lineWidth = 4; g.lineCap = "round"; g.lineJoin = "round"; g.strokeStyle = "#1d2230";
+    const pt = (e) => { const r = c.getBoundingClientRect(); return [((e.clientX - r.left) * c.width) / r.width, ((e.clientY - r.top) * c.height) / r.height]; };
+    c.addEventListener("pointerdown", (e) => { down = true; c.setPointerCapture(e.pointerId); const [x, y] = pt(e); g.beginPath(); g.moveTo(x, y); e.preventDefault(); });
+    c.addEventListener("pointermove", (e) => { if (!down) return; const [x, y] = pt(e); g.lineTo(x, y); g.stroke(); drawn = true; e.preventDefault(); });
+    ["pointerup", "pointercancel"].forEach((t) => c.addEventListener(t, () => (down = false)));
+    $("#sigClear", m).addEventListener("click", () => { g.clearRect(0, 0, c.width, c.height); drawn = false; });
+    $("#sigSave", m).addEventListener("click", async () => {
+      if (!drawn) return toast("Draw your signature first.");
+      const img = c.toDataURL("image/png");
+      try { await Fb.db.doc("signatures/" + Fb.user.email.toLowerCase()).set({ img, name: myName(), at: Date.now() }); Fb._sig = img; closeModal(); toast("Signature saved."); onSaved && onSaved(img); }
+      catch { toast("Could not save the signature. Check your connection."); }
+    });
+  }, { focus: false });
+}
+/** E-sign one line on a report (or every fund's report when viewing All funds). */
+async function eSign(line, docs) {
+  if (!canSign(line)) return;
+  const img = await mySignature(); if (!img) return signaturePad(() => eSign(line, docs));
+  const me = { name: myName(), email: Fb.user.email.toLowerCase(), at: Date.now(), img };
+  for (const d of docs) Store.patchWeek(d, { sigs: { ...(d.sigs || {}), [line]: me }, [SIG_FIELD[line]]: me.name });
+  render(); toast(`E-signed as ${line === "noted" ? "Noted" : "Verified"}.`);
+}
+function unSign(line, docs) {
+  for (const d of docs) { const s = { ...(d.sigs || {}) }; delete s[line]; Store.patchWeek(d, { sigs: s }); }
+  render(); toast("E-signature removed.");
+}
+function addComment(d, text) {
+  text = String(text || "").trim(); if (!text || !canComment()) return;
+  const c = { id: uid("c"), name: myName(), email: Fb.user.email.toLowerCase(), role: isAdmin() ? "Admin" : "Pastor", at: Date.now(), text };
+  Store.patchWeek(d, { comments: [...(d.comments || []), c] }); render(); toast("Comment added.");
+}
+function delComment(d, id) { Store.patchWeek(d, { comments: (d.comments || []).filter((c) => c.id !== id) }); render(); }
+/** Signature images + e-sign buttons + comments for the Summary tab. */
+function reviewBlock(w) {
+  const docs = (w.fund === "all" ? w._docs || [] : [w]).filter((d) => d && !d._draft);
+  if (!docs.length) return "";
+  const signedBy = (line) => docs.map((d) => (d.sigs || {})[line]).filter(Boolean);
+  const btns = ["verified", "noted"].filter(canSign).map((line) => {
+    const lab = line === "noted" ? "Noted" : "Verified", mine = signedBy(line).filter((x) => x.email === (Fb.user.email || "").toLowerCase());
+    return mine.length === docs.length ? `<button class="btn small ghost" data-unsign="${line}">Remove my e-signature (${lab})</button>` : `<button class="btn primary" data-esign="${line}">E-sign as ${lab}${docs.length > 1 ? ` (${docs.length} funds)` : ""}</button>`;
+  }).join("");
+  const comments = docs.flatMap((d) => (d.comments || []).map((c) => ({ ...c, d })));
+  return `<div class="panel review"><span class="label">E-signatures</span>
+      ${["verified", "noted"].map((line) => { const s = signedBy(line); return s.length ? `<div class="small">✓ <b>${line === "noted" ? "Noted" : "Verified"}</b> by ${esc([...new Set(s.map((x) => x.name))].join(", "))} · ${esc(new Date(Math.max(...s.map((x) => x.at))).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))}${docs.length > 1 ? ` · ${s.length}/${docs.length} funds` : ""}</div>` : ""; }).join("") || `<div class="small muted">Not e-signed yet.</div>`}
+      ${btns ? `<div class="row">${btns}${canSign("noted") ? `<button class="btn small ghost" data-action="sig-pad">Change my signature</button>` : ""}</div>` : ""}
+    </div>
+    <div class="panel review"><span class="label">Comments ${comments.length ? `(${comments.length})` : ""}</span>
+      ${comments.map((c) => `<div class="comment"><div class="small"><b>${esc(c.name)}</b> <span class="muted">${esc(c.role || "")} · ${esc(new Date(c.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))}${docs.length > 1 ? " · " + esc(fundName(c.d.fund)) : ""}</span>
+        ${canComment() && (isAdmin() || c.email === (Fb.user.email || "").toLowerCase()) ? `<button class="btn small ghost" data-del-comment="${c.d.fund}|${c.id}" aria-label="Delete comment">✕</button>` : ""}</div><div>${esc(c.text)}</div></div>`).join("") || `<div class="small muted">No comments.</div>`}
+      ${canComment() ? `${ui.commentOpen ? `<div class="field"><textarea id="cmtText" rows="3" placeholder="Comment or correction for the fund holder"></textarea></div>
+        <div class="row">${docs.length > 1 ? `<select id="cmtFund">${docs.map((d) => `<option value="${d.fund}">${esc(fundName(d.fund))}</option>`).join("")}</select>` : ""}<span class="spacer"></span><button class="btn" data-action="cmt-cancel">Cancel</button><button class="btn primary" data-action="cmt-add">Add comment</button></div>`
+        : `<div class="row"><button class="btn" data-action="cmt-open">+ Add comment</button></div>`}` : ""}
+    </div>`;
+}
+/** A banner on Cash In / Cash Out so fund holders see Admin/Pastor comments. */
+function commentBanner(w) { const n = (w.comments || []).length; return n ? `<button class="panel comment-note" data-tab-btn="sum">💬 ${n} comment${n === 1 ? "" : "s"} from Admin/Pastor on this report. <u>Open Summary</u></button>` : ""; }
 
 function viewGivers() {
   const gvSeg = oversight() ? `<section class="seg" role="radiogroup" aria-label="Show"><button class="btn ${ui.gvView === "sum" ? "" : "primary"}" data-gv-view="list">Names</button><button class="btn ${ui.gvView === "sum" ? "primary" : ""}" data-gv-view="sum">Giving summary</button></section>` : "";
@@ -1967,10 +2060,25 @@ function viewGivers() {
     <div class="giver-list">${gs.map((g) => { const tt = totals[g.id] || { y: 0, n: 0 }; return `<div class="giver">
       <input type="checkbox" id="sel_${g.id}" data-sel="${g.id}" ${ui.selected.has(g.id) ? "checked" : ""} aria-label="Select ${esc(g.name)}">
       <div style="min-width:0"><button class="btn ghost small" style="padding:0;min-height:0;font-weight:600" data-edit-giver="${g.id}">${esc(g.name)}</button>
-        ${(g.aliases || []).length ? `<div class="al">Also: ${esc(g.aliases.join(", "))}</div>` : ""}</div>
+        ${(g.aliases || []).length ? `<div class="al">Also: ${esc(g.aliases.join(", "))}</div>` : ""}${g.spouseId && state.givers[g.spouseId] ? `<div class="al">Spouse: ${esc(state.givers[g.spouseId].name)} · ${g.joint ? "joint giving" : "separate"}</div>` : ""}</div>
       <div class="tot"><div>${money(tt.y)}</div><div class="muted small">${tt.n} wk${tt.n === 1 ? "" : "s"}</div></div></div>`; }).join("") ||
       `<div class="empty"><b>${q ? "No matching names." : "No givers yet."}</b><div class="small muted">${q ? "Try fewer letters." : "Import your list or add names as you record Cash In."}</div>${q ? "" : `<div class="row"><button class="btn" data-action="import">Import givers</button><button class="btn" data-action="sample">Load sample data</button></div>`}</div>`}</div>
   </section>`;
+}
+/** Make an alias its own giver; entries recorded with that spelling (imports keep it) move to the new giver. */
+function splitGiver(id, alias) {
+  const g = state.givers[id]; const ng = { id: uid("g"), name: titleCase(alias), aliases: [], contact: "", notes: "", createdAt: Date.now() };
+  Store.saveGiver({ ...g, aliases: (g.aliases || []).filter((a) => normName(a) !== normName(alias)) }); Store.saveGiver(ng);
+  let moved = 0, left = 0;
+  for (const w of allDocs()) { let ch = false; for (const r of w.cashIn) if (r.giverId === id) { if (r.src && normName(r.src) === normName(alias)) { r.giverId = ng.id; r.name = ng.name; ch = true; moved++; } else if (!r.src) left++; } if (ch) Store.saveWeek(w); }
+  return { ng, moved, left };
+}
+/** A joint couple's giving is shown together; otherwise each person on their own. Returns [key, name]. */
+function giverKeyName(key, name) {
+  const g = state.givers[key], sp = g && g.joint && g.spouseId && state.givers[g.spouseId];
+  if (!sp || !sp.joint) return [key, name];
+  const [a, b] = [g, sp].sort((p, q) => p.name.localeCompare(q.name));
+  return [`c:${a.id}+${b.id}`, `${a.name} & ${b.name}`];
 }
 function giverTotals() {
   const yr = String(new Date().getFullYear()); const out = {};
@@ -2093,6 +2201,8 @@ document.addEventListener("click", (e) => {
   if (d.tabBtn) { ui.tab = d.tabBtn; return render(); }
   if (d.anKind) { ui.anKind = d.anKind; ui.anKey = periodKeyFor(d.anKind, ui.anYm || (reportIds().pop() || todayISO()).slice(0, 7)); return render(); }
   if (d.anView) { ui.anView = d.anView; return render(); }
+  if (d.esign || d.unsign) { const w = reportFor(ui.tab === "sum" && ui.sumAll ? "all" : curFund(), ui.weekId); const docs = (w.fund === "all" ? w._docs || [] : [w]).filter((x) => !x._draft); return d.esign ? eSign(d.esign, docs) : unSign(d.unsign, docs); }
+  if (d.delComment) { const [f, cid] = d.delComment.split("|"); const doc = docFor(f, ui.weekId); if (doc) delComment(doc, cid); return; }
   if (d.gvView) { ui.gvView = d.gvView; return render(); }
   if (d.gvMonthly != null) { ui.gvMonthly = d.gvMonthly === "1"; return render(); }
   if (d.pk) { const [p, k] = d.pk.split(":"); ui[p + "Kind"] = k; ui[p + "Key"] = periodKeyFor(k, (ui[p + "Ym"] || (reportIds().pop() || todayISO()).slice(0, 7))); return render(); }
@@ -2157,6 +2267,10 @@ function action(a) {
     case "sign-out": return Fb.signOut();
     case "person-add": return personDialog(null);
     case "add-fund": return addFund();
+    case "sig-pad": return signaturePad();
+    case "cmt-open": ui.commentOpen = true; render(); { const t = $("#cmtText"); t && t.focus(); } return;
+    case "cmt-cancel": ui.commentOpen = false; return render();
+    case "cmt-add": { const all = ui.tab === "sum" && ui.sumAll; const f = all ? ($("#cmtFund") || {}).value : curFund(); const doc = docFor(f, ui.weekId); if (!doc || doc._draft) return toast("Save the report first."); ui.commentOpen = false; return addComment(doc, ($("#cmtText") || {}).value); }
     case "tithes-xlsx": if (!canPage("download")) return; return exportTithesXlsx(periodOf(ui.anKind || "year", ui.anKey));
     case "giving-xlsx": return exportGivingXlsx();
     case "add-other": return addOther();
@@ -2411,6 +2525,10 @@ function giverDialog(id) {
     <div class="field"><label class="small" for="gAl">Other spellings / nicknames (comma separated)</label><input id="gAl" value="${esc((g.aliases || []).join(", "))}" placeholder="e.g. Bro. Johnny, J. Dela Cruz"></div>
     <div class="grid2"><div class="field"><label class="small" for="gCt">Contact (optional)</label><input id="gCt" value="${esc(g.contact || "")}"></div>
       <div class="field"><label class="small" for="gNt">Notes (optional)</label><input id="gNt" value="${esc(g.notes || "")}"></div></div>
+    ${id && (g.aliases || []).length ? `<div class="small"><span class="muted">If another person was merged in by mistake, split their name off:</span>
+      <div class="row">${g.aliases.map((a) => `<button class="btn small ghost" data-split-alias="${esc(a)}">Split off “${esc(a)}”</button>`).join("")}</div></div>` : ""}
+    <div class="grid2"><div class="field"><label class="small" for="gSp">Spouse (optional)</label><select id="gSp"><option value="">None</option>${Object.values(state.givers).filter((x) => x.id !== id).sort((a, b) => a.name.localeCompare(b.name)).map((x) => `<option value="${x.id}" ${g.spouseId === x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></div>
+      <div class="field" id="gJointBox"><label class="small" for="gJoint">Couple's giving</label><select id="gJoint"><option value="sep" ${g.joint ? "" : "selected"}>Separate (each person)</option><option value="joint" ${g.joint ? "selected" : ""}>Joint (one couple)</option></select></div></div>
     <div id="gWarn" class="small" style="color:var(--warn)"></div>
     ${id ? `<div><span class="label">Giving history</span>
       <div class="st-scroll"><table class="st small"><tr class="sec"><td>Sunday</td><td class="a">Tithes</td><td class="a">Offering</td><td class="a">Seed</td><td class="a">Other</td></tr>
@@ -2418,6 +2536,9 @@ function giverDialog(id) {
     <div class="row">${id && canEditAny() ? `<button class="btn danger small" id="gDel">${used ? "Delete (keeps past entries)" : "Delete"}</button>` : ""}<span class="spacer"></span><button class="btn" data-close>${canEditAny() ? "Cancel" : "Close"}</button>${canEditAny() ? `<button class="btn primary" id="gSave">Save</button>` : ""}</div>`, (m) => {
     if (!canEditAny()) { m.querySelectorAll("input").forEach((x) => (x.disabled = true)); return; }
     const nameIn = $("#gName", m);
+    const spSync = () => { $("#gJointBox", m).hidden = !$("#gSp", m).value; }; $("#gSp", m).addEventListener("change", spSync); spSync();
+    m.querySelectorAll("[data-split-alias]").forEach((b) => b.addEventListener("click", () => { const r = splitGiver(id, b.dataset.splitAlias); closeModal(); render();
+      toast(`${r.ng.name} is now a separate giver${r.moved ? ` (${r.moved} entr${r.moved === 1 ? "y" : "ies"} moved)` : ""}. ${r.moved ? "" : "No saved entries had that spelling; re-import the GCash file to sort them."}`); }));
     const warn = () => { const ex = exactGiver(nameIn.value); const s = suggest(nameIn.value, 3).filter((x) => x.g.id !== id);
       $("#gWarn", m).textContent = ex && ex.id !== id ? `“${ex.name}” is already on the list.` : s.length && s[0].score > 0.84 ? `Similar name on file: ${s.map((x) => x.g.name).join(", ")}. Consider merging instead.` : ""; };
     nameIn.addEventListener("input", warn);
@@ -2426,6 +2547,11 @@ function giverDialog(id) {
       const ex = exactGiver(name); if (ex && ex.id !== id) { $("#gWarn", m).textContent = `“${ex.name}” is already on the list. Use Merge if they are the same person.`; return; }
       const ng = { ...g, id: id || uid("g"), name, aliases: $("#gAl", m).value.split(",").map((s) => titleCase(s)).filter((s) => s && normName(s) !== normName(name)),
         contact: $("#gCt", m).value.trim(), notes: $("#gNt", m).value.trim(), createdAt: g.createdAt || Date.now() };
+      // spouse link (kept on both people) and joint/separate
+      const sp = $("#gSp", m).value || null, joint = !!sp && $("#gJoint", m).value === "joint";
+      if (g.spouseId && g.spouseId !== sp && state.givers[g.spouseId]) { const old = { ...state.givers[g.spouseId] }; delete old.spouseId; old.joint = false; Store.saveGiver(old); }
+      ng.spouseId = sp; ng.joint = joint; if (!sp) delete ng.spouseId;
+      if (sp && state.givers[sp]) { const o = state.givers[sp]; if (o.spouseId && o.spouseId !== ng.id && state.givers[o.spouseId]) { const x = { ...state.givers[o.spouseId] }; delete x.spouseId; x.joint = false; Store.saveGiver(x); } Store.saveGiver({ ...o, spouseId: ng.id, joint }); }
       Store.saveGiver(ng);
       if (id && g.name !== name) renameInWeeks(id, name);
       closeModal(); render(); toast("Saved.");
@@ -2560,7 +2686,7 @@ function giversReport(from, to, fund) {
       for (const [k] of IN_COLS) p.cols[k] = (p.cols[k] || 0) + (r[k] || 0); p.total += v; p.sundays.add(id);
       lines.push({ id, f, name, r, ref: ref || "" });
     };
-    for (const r of w.cashIn) { const g = r.giverId && state.givers[r.giverId]; add(g ? g.id : "n:" + normName(r.name || "No Name"), g ? g.name : r.name || "No Name", r, r.ref); }
+    for (const r of w.cashIn) { const g = r.giverId && state.givers[r.giverId]; const [k, nm] = g ? giverKeyName(g.id, g.name) : ["n:" + normName(r.name || "No Name"), r.name || "No Name"]; add(k, nm, r, r.ref); }
     add("~noname", "No Name", w.noName);
   }
   const people = Object.values(per).sort((a, b) => (a.name === "No Name") - (b.name === "No Name") || a.name.localeCompare(b.name));
@@ -2681,6 +2807,8 @@ function buildStatementSheet(w) {
   put([null, "Counted:", null, "Verified:", null, null, "Noted:"]);
   if (all) (w._docs || []).forEach((d) => put([`${fundName(d.fund)}`, d.preparedBy || "______________", null, d.countedBy || "______________", null, null, d.approvedBy || "______________"]));
   else put([null, w.preparedBy || "____________________", null, w.countedBy || "____________________", null, null, w.approvedBy || "____________________"]);
+  const esNote = (d) => ["verified", "noted"].filter((l) => d.sigs && d.sigs[l]).map((l) => `${l === "noted" ? "Noted" : "Verified"}: e-signed by ${d.sigs[l].name} on ${new Date(d.sigs[l].at).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}`).join(" · ");
+  for (const d of all ? w._docs || [] : [w]) { const n = esNote(d); if (n) put([null, (all ? fundName(d.fund) + " · " : "") + n]); }
   const ws = XLSX.utils.aoa_to_sheet(A);
   ws["!cols"] = [{ wch: 5 }, { wch: 34 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 16 }, { wch: 12 }, { wch: 14 }, { wch: 18 }];
   ws["!merges"] = merges;
@@ -2904,7 +3032,7 @@ function parseStatements(wb) {
         } else {
           const nm = label.replace(/\s+/g, " ");
           names[nm] = (names[nm] || 0) + 1;
-          w.cashIn.push({ id: uid("r"), giverId: null, name: nm, tithe: vals.tithe || 0, offering: vals.offering || 0, seed: vals.seed || 0, ministry: vals.ministry || 0, other: vals.other || 0, otherNote: "" });
+          w.cashIn.push({ id: uid("r"), giverId: null, name: nm, src: nm, tithe: vals.tithe || 0, offering: vals.offering || 0, seed: vals.seed || 0, ministry: vals.ministry || 0, other: vals.other || 0, otherNote: "" });
         }
       }
     }
@@ -3078,7 +3206,7 @@ function parseLedger(sh, fund) {
       }
       names[nm] = (names[nm] || 0) + 1;
       const key = nm + "|" + x.d;
-      const row = w._rows[key] || (w._rows[key] = { id: uid("r"), giverId: null, name: nm, date: x.d, tithe: 0, offering: 0, seed: 0, ministry: 0, other: 0, otherNote: "", ref: "" });
+      const row = w._rows[key] || (w._rows[key] = { id: uid("r"), giverId: null, name: nm, src: nm, date: x.d, tithe: 0, offering: 0, seed: 0, ministry: 0, other: 0, otherNote: "", ref: "" });
       row[k] += x.inn; if (k === "other") row.otherNote = x.desc;
     }
   }
