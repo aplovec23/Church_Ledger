@@ -422,7 +422,9 @@ const DEFAULT_ACCOUNTS = [
   "Pastor's Allowance",
   "Love Gift / Honorarium",
   "Rent",
-  "Utilities (Electricity, Water, Internet)",
+  "Utilities – Electricity",
+  "Utilities – Water",
+  "Utilities – Internet",
   "Ministry, Events & Programs",
   "Missions & Outreach",
   "Benevolence / Assistance",
@@ -880,7 +882,7 @@ function weekTotals(w) {
   t.sunTotal = IN_COLS.reduce((s, [k]) => s + t.sun[k], 0);
   t.receipts = t.sunTotal + t.midTotal;
   t.disb = w.cashOut.reduce((s, r) => s + (r.amount || 0), 0);
-  t.byAccount = {}; for (const r of w.cashOut) { const k = r.account || "Unclassified"; t.byAccount[k] = (t.byAccount[k] || 0) + (r.amount || 0); }
+  t.byAccount = {}; for (const r of w.cashOut) { const k = acctOf(r) || "Unclassified"; t.byAccount[k] = (t.byAccount[k] || 0) + (r.amount || 0); }
   t.otherBy = {}; for (const r of [...w.cashIn, w.noName]) if (r.other) { const k = titleCase(r.otherNote || "Unspecified"); t.otherBy[k] = (t.otherBy[k] || 0) + r.other; }
   t.givers = new Set(w.cashIn.filter((r) => rowTotal(r) > 0).map((r) => r.giverId || normName(r.name))).size;
   t.begin = w._begin != null ? w._begin : beginBalance(w);
@@ -978,6 +980,22 @@ function unmergeNoName(w) {
   delete w.noNameMerged;
   return { n: rows.length, short };
 }
+// Utilities are reported by type. Older entries used one combined "Utilities" type: their type is read from the description.
+const UTIL_OLD = /^utilities\b(?!\s*–)/i;
+function utilityType(text) {
+  const t = String(text || "").toLowerCase();
+  if (/electric|kuryente|power|zaneco|meralco|light bill|\bkwh\b/.test(t)) return "Utilities – Electricity";
+  if (/water|tubig|\bdcwd\b|\bwd\b/.test(t)) return "Utilities – Water";
+  if (/internet|wi-?fi|pldt|globe|converge|smart|\bdito\b|sky ?cable|broadband|fiber|data load/.test(t)) return "Utilities – Internet";
+  return "";
+}
+/** The expense type used in reports (combined "Utilities" entries are split by their description). */
+function acctOf(r) { const a = r.account || ""; return UTIL_OLD.test(a) ? utilityType(r.description) || "Utilities – Other" : a; }
+/** The expense types to choose from (an old combined "Utilities" type becomes Electricity, Water and Internet). */
+function expenseTypes() {
+  const list = state.settings.accounts || DEFAULT_ACCOUNTS;
+  return list.flatMap((a) => UTIL_OLD.test(a) ? ["Utilities – Electricity", "Utilities – Water", "Utilities – Internet"] : [a]);
+}
 function weekChecks(w) {
   const out = [], t = weekTotals(w);
   const unlinked = w.cashIn.filter((r) => r.name && !r.giverId && rowTotal(r) > 0);
@@ -991,6 +1009,8 @@ function weekChecks(w) {
   if (otherNoNote.length) out.push(`${otherNoNote.length} “Others” amount(s) have no “Specify” note (e.g. Building Fund, Missions).`);
   const outBad = w.cashOut.filter((r) => r.amount && (!r.description || !r.receivedBy || !r.date));
   if (outBad.length) out.push(`${outBad.length} Cash Out row(s) are missing a date, particulars, or "Received by".`);
+  const utilNoType = w.cashOut.filter((r) => r.amount && acctOf(r) === "Utilities – Other");
+  if (utilNoType.length) out.push(`${utilNoType.length} utility payment(s) need a type: choose Electricity, Water or Internet under Type.`);
   const outRange = w.cashOut.filter((r) => r.date && (r.date < addDays(w.id, -6) || r.date > addDays(w.id, 1)));
   if (outRange.length) out.push(`${outRange.length} expense date(s) fall outside this week (${periodLabel(w.id)}).`);
   if (w.fund !== "cash") {
@@ -1922,13 +1942,13 @@ function sheetIn(w, locked) {
 function sheetOut(w, locked) {
   const t = weekTotals(w); const dis = locked ? "disabled" : ""; const online = w.fund !== "cash";
   const others = fundIds().filter((f) => f !== w.fund);
-  const accts = state.settings.accounts || DEFAULT_ACCOUNTS;
+  const accts = expenseTypes();
   const rows = w.cashOut.map((r, i) => `<tr data-row="${r.id}">
     <td class="rn">${locked ? i + 1 : `<button class="minus" data-del-out="${r.id}" aria-label="Remove row ${i + 1}">−</button>`}</td>
     <td class="sticky2 w-date"><input type="date" id="d_${r.id}" data-out="${r.id}" data-k="date" value="${esc(r.date || "")}" ${dis}></td>
     <td class="w-amt"><input class="amt" id="am_${r.id}" inputmode="decimal" data-out="${r.id}" data-k="amount" value="${amtInput(r.amount)}" placeholder="0" ${dis}></td>
     <td class="w-acct"><select id="a_${r.id}" data-out="${r.id}" data-k="account" ${dis}>
-      <option value="">Choose…</option>${[...new Set([...accts, r.account].filter(Boolean))].map((a) => `<option ${a === r.account ? "selected" : ""}>${esc(a)}</option>`).join("")}</select></td>
+      <option value="">Choose…</option>${[...new Set([...accts, acctOf(r)].filter(Boolean))].map((a) => `<option ${a === acctOf(r) ? "selected" : ""}>${esc(a)}</option>`).join("")}</select></td>
     <td class="w-desc"><input id="ds_${r.id}" data-out="${r.id}" data-k="description" value="${esc(r.description || "")}" placeholder="What for?" ${dis}></td>
     <td class="w-note"><input id="rb_${r.id}" data-out="${r.id}" data-k="receivedBy" value="${esc(r.receivedBy || "")}" placeholder="Name" ${dis}></td>
     ${online ? `<td class="w-short"><input id="orf_${r.id}" data-out="${r.id}" data-k="ref" value="${esc(r.ref || "")}" placeholder="Ref #" ${dis}></td>` : ""}
@@ -3019,7 +3039,7 @@ function buildStatementSheet(w) {
   put([null, "CASH OUT"]);
   put([null, "Description", "Date", "Voucher No.", "Account", "Received By", null, "Amount"]);
   const o0 = A.length + 1;
-  w.cashOut.forEach((r) => put([null, (r.description || "") + (all && r._fund && r._fund !== "cash" ? ` (${fundName(r._fund)})` : ""), r.date ? fmtDate(r.date) : null, r.ref || r.voucher || null, r.account || null, r.receivedBy || null, null, n(r.amount || 0)]));
+  w.cashOut.forEach((r) => put([null, (r.description || "") + (all && r._fund && r._fund !== "cash" ? ` (${fundName(r._fund)})` : ""), r.date ? fmtDate(r.date) : null, r.ref || r.voucher || null, acctOf(r) || null, r.receivedBy || null, null, n(r.amount || 0)]));
   const rOut = put([null, "Total", null, null, null, null, null, w.cashOut.length ? f(`SUM(H${o0}:H${A.length})`, t.disb) : n(0)]);
   put([]);
   const rDiff = put([null, "Total Cash In - Total Cash Out", null, null, null, null, null, f(`H${rMid}+H${rSunTot}-H${rOut}`, t.receipts - t.disb)]);
