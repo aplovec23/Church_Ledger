@@ -179,6 +179,12 @@ main > *, .sheet-box > *, .statement > * { min-width: 0; }
 .review .comment > .small { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .review .comment button { margin-left: auto; }
 .comment-note { display: block; width: 100%; text-align: left; font: inherit; background: var(--sheet); cursor: pointer; border-color: var(--warn); color: var(--warn); }
+.an-stmt td { padding: 6px 4px; }
+.an-stmt tr.item td:first-child { padding-left: 16px; }
+.an-stmt tr.sub td, .an-stmt tr.grand td { font-weight: 700; border-top: 1px solid var(--line); }
+.an-stmt tr.grand td { font-size: 1.1rem; border-top: 2px solid var(--ink); }
+.nav { gap: 0; }
+.nav button { font-size: .9rem; padding-left: 3px; padding-right: 3px; letter-spacing: -0.01em; }
 .seg4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .seg4 .btn { padding-left: 4px; padding-right: 4px; min-width: 0; }
 .an-ctl { display: grid; gap: 10px; }
@@ -349,7 +355,8 @@ textarea { resize: vertical; }
     <nav class="nav" id="nav" aria-label="Main">
       <button data-view="home">Home</button>
       <button data-view="report">Report</button>
-      <button data-view="analysis">Analysis</button>
+      <button data-view="reports">Reports</button>
+      <button data-view="visual">Visuals</button>
       <button data-view="givers">Givers</button>
       <button data-view="settings">Settings</button>
     </nav>
@@ -474,25 +481,26 @@ function stampCounter(w) {
  *  · holder: enters the ticked funds; Home, Report and Givers · backup: emergency entry for the ticked funds, entry tabs only. */
 function myRole() { const p = myPerms(); return p.includes("admin") ? "admin" : p.includes("view") ? "pastor" : p.includes("viewer") ? "viewer" : p.includes("backup") ? "backup" : "holder"; }
 /** What each person can open. The role gives the starting ticks; the admin can change them per person (Settings → People). */
-const PAGES = [["home", "Home"], ["in", "Cash In"], ["out", "Cash Out"], ["sum", "Summary"], ["analysis", "Analysis"], ["givers", "Givers"], ["giving", "Giving summary"], ["download", "Downloads"], ["settings", "Settings"]];
-const ROLE_PAGES = { admin: PAGES.map(([k]) => k), pastor: ["home", "in", "out", "sum", "analysis", "givers", "giving", "download", "settings"],
+const PAGES = [["home", "Home"], ["in", "Cash In"], ["out", "Cash Out"], ["sum", "Summary"], ["reports", "Reports"], ["visual", "Visualization"], ["givers", "Givers"], ["giving", "Giving summary"], ["download", "Downloads"], ["settings", "Settings"]];
+const ROLE_PAGES = { admin: PAGES.map(([k]) => k), pastor: ["home", "in", "out", "sum", "reports", "visual", "givers", "giving", "download", "settings"],
   holder: ["home", "in", "out", "sum", "givers", "download", "settings"], backup: ["in", "out"], viewer: ["home", "sum"] };
 function myPages() {
   if (isAdmin()) return ROLE_PAGES.admin;
   const e = typeof Fb !== "undefined" && Fb.user ? (Fb.user.email || "").toLowerCase() : "";
   const own = typeof Fb !== "undefined" && Fb.access && (Fb.access.pages || {})[e];
-  return Array.isArray(own) && own.length ? own : ROLE_PAGES[myRole()];
+  // older ticks said "analysis" for the one combined page
+  return Array.isArray(own) && own.length ? (own.includes("analysis") ? [...own, "reports", "visual"] : own) : ROLE_PAGES[myRole()];
 }
 const canPage = (k) => myPages().includes(k);
-const VIEW_PAGES = { home: ["home"], report: ["in", "out", "sum"], analysis: ["analysis"], givers: ["givers"], settings: ["settings"] };
+const VIEW_PAGES = { home: ["home"], report: ["in", "out", "sum"], reports: ["reports"], visual: ["visual"], givers: ["givers"], settings: ["settings"] };
 const canView = (v) => (VIEW_PAGES[v] || []).some(canPage);
-const viewOrder = () => ["home", "report", "analysis", "givers", "settings"].filter(canView);
+const viewOrder = () => ["home", "report", "reports", "visual", "givers", "settings"].filter(canView);
 const reportTabs = () => { const t = ["in", "out", "sum"].filter(canPage); return t.length ? t : ["sum"]; };
 /** Everyone's giving (Givers → Giving summary). */
 const oversight = () => canPage("giving");
 const seeAllFunds = () => ["admin", "pastor", "viewer"].includes(myRole());
 const visibleFunds = () => (seeAllFunds() ? fundIds() : fundIds().filter(canEditFund));
-const canSeeFunds = () => canPage("analysis");
+const canSeeFunds = () => canPage("reports") || canPage("visual");
 /** "all" for people who see every fund, else the funds they enter (the Home and list totals). */
 const myScope = () => (seeAllFunds() ? fundIds() : visibleFunds());
 const normPerms = (r) => (Array.isArray(r) ? r : r === "all" ? ["admin"] : r ? [r] : []);
@@ -969,12 +977,13 @@ function render() {
   setNav();
   const m = $("#main");
   const scrollers = [...m.querySelectorAll(".scroll")].map((s) => s.scrollLeft);
+  if (ui.view === "analysis") ui.view = "reports";
   if (!canView(ui.view)) { ui.view = viewOrder()[0] || "report"; setNav(); }
   document.body.classList.toggle("no-dl", !canPage("download"));
   if (ui.view === "home") m.innerHTML = viewHome();
   else if (ui.view === "report") m.innerHTML = viewReport();
   else if (ui.view === "givers") m.innerHTML = viewGivers();
-  else if (ui.view === "analysis") m.innerHTML = viewAnalysis();
+  else if (ui.view === "reports" || ui.view === "visual") m.innerHTML = viewAnalysis(ui.view);
   else { m.innerHTML = viewSettings(); loadMembers(); }
   if (!canView("settings") && typeof Fb !== "undefined" && Fb.on && Fb.user) m.insertAdjacentHTML("beforeend", `<section class="panel row small"><span>Signed in as <b>${esc(Fb.user.email)}</b> · ${esc(permsLabel(myPerms()))}</span><span class="spacer"></span><button class="btn small" data-action="sign-out">Sign out</button></section>`);
   m.querySelectorAll(".scroll").forEach((s, i) => { if (scrollers[i]) s.scrollLeft = scrollers[i]; });
@@ -1612,7 +1621,8 @@ function viewTithes(head) {
 }
 function exportTithesXlsx(per) {
   if (!window.XLSX) return toast("Excel could not load. Check your internet.");
-  const ts = titheSummary(per), sr = savRate();
+  const f = ui.anFund && ui.anFund !== "all" && visibleFunds().includes(ui.anFund) ? [ui.anFund] : myScope();
+  const ts = titheSummary(per, f), sr = savRate();
   const A = [[state.settings.churchName || "Church"], [`Tithes and Tithe of Tithes · ${per.label}`], [], ["", "Tithes", `Tithe of Tithes (${totRate()}%)`, ...(sr ? [`Savings (${sr}%)`] : []), "Tithers"]];
   ts.rows.forEach((r) => A.push([r.label, fromCents(r.tithe), fromCents(r.tot), ...(sr ? [fromCents(r.sav)] : []), r.n]));
   A.push(["Total", fromCents(ts.total.tithe), fromCents(ts.total.tot), ...(sr ? [fromCents(ts.total.sav)] : []), ts.total.n]);
@@ -1685,31 +1695,35 @@ function periodPicker(p) {
 }
 
 // ---------- Reports page (admin): period statement with charts ----------
-function viewAnalysis() {
-  if (!canSeeFunds()) return `<section><h1>Analysis</h1><div class="small muted">You have no fund assigned yet. Ask the admin.</div></section>`;
+/** Reports (numbers) and Visualization (charts) share the same period and fund controls. */
+function viewAnalysis(mode = "reports") {
+  const title = mode === "visual" ? "Visualization" : "Reports";
+  if (!canPage(mode)) return `<section><h1>${title}</h1><div class="small muted">Ask the admin for access.</div></section>`;
   const fundOpts = seeAllFunds() ? ["all", ...fundIds()] : visibleFunds();
   const fund = fundOpts.includes(ui.anFund) ? ui.anFund : fundOpts[0]; ui.anFund = fund;
   const ids = reportIds().filter((id) => fund === "all" || (docFor(fund, id) && !docFor(fund, id)._draft));
-  if (!ids.length) return `<section><h1>Analysis</h1><div class="small muted">No ${fund === "all" ? "" : esc(fundName(fund)) + " "}reports yet.</div></section>`;
+  if (!ids.length) return `<section><h1>${title}</h1><div class="small muted">No ${fund === "all" ? "" : esc(fundName(fund)) + " "}reports yet.</div></section>`;
   const kind = ui.anKind || "year"; const keys = periodKeys(kind, ids);
   if (!keys.includes(ui.anKey)) ui.anKey = keys[0];
   const per = periodOf(kind, ui.anKey), md = periodData(per, fund);
   const today = todayISO(), ongoing = per.from <= today && per.to >= today && kind !== "week";
   const label = (k) => { const p = periodOf(kind, k); return p.label + (p.from <= today && p.to >= today && kind !== "week" ? " · so far" : ""); };
-  const viewSeg = `<div class="seg" role="radiogroup" aria-label="Show"><button class="btn ${ui.anView === "tithes" ? "" : "primary"}" data-an-view="overview">Overview</button><button class="btn ${ui.anView === "tithes" ? "primary" : ""}" data-an-view="tithes">Tithes</button></div>`;
-  if (ui.anView === "tithes") return viewTithes(`<section><h1>Analysis</h1><div class="small muted">Tithes · ${esc(per.label)}</div></section>
-  <section class="panel an-ctl">${viewSeg}
-    <div class="seg5x" role="radiogroup" aria-label="View by">${PERIOD_KINDS.map(([k, l]) => `<button class="btn ${k === kind ? "primary" : ""}" data-an-kind="${k}" role="radio" aria-checked="${k === kind}">${l}</button>`).join("")}</div>
-    <div class="field"><label class="small" for="anKey">${PERIOD_KINDS.find(([k]) => k === kind)[1]}</label><select id="anKey" data-an-key>${keys.map((k) => `<option value="${k}" ${k === ui.anKey ? "selected" : ""}>${esc(label(k))}</option>`).join("")}</select></div>
-    <div class="row"><button class="btn primary" data-action="tithes-xlsx">Download Excel</button></div></section>`);
-  const head = `<section><h1>Analysis</h1><div class="small muted">${esc(per.label)}${ongoing ? ` · up to ${esc(fmtDate(md ? md.ids[md.ids.length - 1] : today, { month: "short", day: "numeric" }))}` : ""}</div></section>
-  <section class="panel an-ctl">${viewSeg}
+  const head = `<section><h1>${title}</h1><div class="small muted">${esc(per.label)}${ongoing ? ` · up to ${esc(fmtDate(md ? md.ids[md.ids.length - 1] : today, { month: "short", day: "numeric" }))}` : ""}</div></section>
+  <section class="panel an-ctl">
     <div class="seg5x" role="radiogroup" aria-label="View by">${PERIOD_KINDS.map(([k, l]) => `<button class="btn ${k === kind ? "primary" : ""}" data-an-kind="${k}" role="radio" aria-checked="${k === kind}">${l}</button>`).join("")}</div>
     <div class="grid2"><div class="field"><label class="small" for="anKey">${PERIOD_KINDS.find(([k]) => k === kind)[1]}</label><select id="anKey" data-an-key>${keys.map((k) => `<option value="${k}" ${k === ui.anKey ? "selected" : ""}>${esc(label(k))}</option>`).join("")}</select></div>
       <div class="field"><label class="small" for="anFund">Fund</label><select id="anFund" data-an-fund ${fundOpts.length < 2 ? "disabled" : ""}>${fundOpts.map((f) => `<option value="${f}" ${f === fund ? "selected" : ""}>${f === "all" ? "All funds" : esc(fundName(f))}</option>`).join("")}</select></div></div>
-    <div class="row"><button class="btn primary" data-an-dl="xlsx">Excel</button><button class="btn" data-an-dl="jpg">Image (JPEG)</button></div>
+    <div class="row">${mode === "visual" ? `<button class="btn primary" data-an-dl="jpg">Download picture (JPEG)</button>` : `<button class="btn primary" data-an-dl="xlsx">Excel</button><button class="btn" data-an-dl="jpg">Image (JPEG)</button><button class="btn" data-action="tithes-xlsx">Tithes Excel</button>`}</div>
   </section>`;
   if (!md) return head + `<section class="panel small muted">No reports for ${esc(fundName(fund))} in ${esc(per.label)}.</section>`;
+  const tFunds = fund === "all" ? myScope() : [fund], ts = titheSummary(per, tFunds), T = ts.total, sr = savRate();
+  const cw = Math.round(Math.min(640, Math.max(300, ((document.getElementById("main") || {}).clientWidth || 640) - 48)));
+  if (mode === "visual") {
+    const charts = periodCharts(md, VIZ_CSS, cw);
+    const tc = kind === "week" ? "" : `<section class="panel an-chart"><h3>Tithes per month</h3>${chartBalanceBars(ts.rows.map((r) => ({ label: r.label, short: r.label.slice(0, 3), v: r.tithe })), { ...VIZ_CSS, bal: VIZ_CSS.in }, cw)}</section>`;
+    return head + charts.map(({ id, title: t, svg }) => `<section class="panel an-chart"><div class="an-chart-head"><h3>${esc(t)}</h3><div class="an-type" role="radiogroup" aria-label="Chart type">${CHART_TYPES[id].map(([k, l]) => `<button class="btn small ${chartPref(id) === k ? "on" : ""}" data-chart-type="${id}:${k}" role="radio" aria-checked="${chartPref(id) === k}">${l}</button>`).join("")}</div></div>${svg}</section>`).join("") + tc;
+  }
+  // ---- Reports: numbers only
   const ch = periodChange(md), s = md.s;
   const delta = (d, goodUp) => (d == null ? "" : `<span class="an-d ${d === 0 ? "" : (d > 0) === goodUp ? "up" : "down"}">${d > 0 ? "▲" : d < 0 ? "▼" : "•"} ${Math.abs(Math.round(d * 1000) / 10)}%</span>`);
   const tiles = [
@@ -1720,19 +1734,25 @@ function viewAnalysis() {
     ...(kind === "week" ? [] : [["Average per Sunday", money(Math.round(s.receipts / md.ids.length)), `${md.ids.length} Sunday${md.ids.length === 1 ? "" : "s"}`]]),
     ["Givers", String(s.givers.size), ch ? `${ch.givers} in ${esc(ch.per.label)}` : "named givers"],
   ];
-  const cw = Math.round(Math.min(640, Math.max(300, ((document.getElementById("main") || {}).clientWidth || 640) - 48)));
-  const charts = periodCharts(md, VIZ_CSS, cw);
   const tbl = periodTable(md);
-  // one card per fund: start, in, out, moved, now
   const cards = fund !== "all" ? "" : `<section class="an-funds">${fundIds().map((f) => { const d = periodData(per, f);
     const st = d ? d.s.begin : fundBegin(f, addDays(per.to, 1)), en = d ? d.s.end : st, h = fundCfg(f).holder;
     return `<div class="an-fund"><div class="row"><b>${esc(fundName(f))}</b>${h ? `<span class="small muted">${esc(h)}</span>` : ""}</div><div class="an-v">${money(en)}</div>
       <table class="st small"><tr><td>Start</td><td class="a">${money(st, false)}</td></tr><tr><td>Cash in</td><td class="a">${money(d ? d.s.receipts : 0, false)}</td></tr><tr><td>Cash out</td><td class="a">${money(d ? d.s.disb : 0, false)}</td></tr>${d && (d.s.tIn || d.s.tOut) ? `<tr><td>Moved in / out</td><td class="a">${money(d.s.tIn - d.s.tOut, false)}</td></tr>` : ""}</table></div>`; }).join("")}</section>`;
+  const stmt = monthRows(md).filter(([l]) => l !== "TITHE OF TITHES" && !/^Tithes received|^Tithe of Tithes \(|^Savings \(/.test(l));
   return head + cards + `<section class="an-tiles">${tiles.map(([l, v, sub]) => `<div class="an-tile"><div class="small muted">${l}</div><div class="an-v">${v}</div><div class="small muted">${sub}</div></div>`).join("")}</section>
-  ${charts.map(({ id, title, svg }) => `<section class="panel an-chart"><div class="an-chart-head"><h3>${esc(title)}</h3><div class="an-type" role="radiogroup" aria-label="Chart type">${CHART_TYPES[id].map(([k, l]) => `<button class="btn small ${chartPref(id) === k ? "on" : ""}" data-chart-type="${id}:${k}" role="radio" aria-checked="${chartPref(id) === k}">${l}</button>`).join("")}</div></div>${svg}</section>`).join("")}
+  <section class="panel"><h3>Statement</h3><table class="st an-stmt">${stmt.map(([l, v, k]) => k === "sec" ? `<tr class="sec"><td colspan="2">${esc(l)}</td></tr>` : `<tr class="${k}"><td>${esc(l)}</td><td class="a">${money(v, k === "grand")}</td></tr>`).join("")}</table></section>
   <section class="panel"><h3>${kind === "week" ? "Per fund" : kind === "month" ? "Per Sunday" : "Per month"}</h3><div class="scroll"><table class="st small"><tr><th></th><th class="a">Cash In</th><th class="a">Cash Out</th><th class="a">${fund === "all" ? "Total funds" : "Balance"}</th></tr>
     ${tbl.map((r) => `<tr><td>${esc(r.label)}</td><td class="a">${money(r.in, false)}</td><td class="a">${money(r.out, false)}</td><td class="a">${r.end == null ? "–" : money(r.end, false)}</td></tr>`).join("")}
-    <tr><td><b>Total</b></td><td class="a"><b>${money(s.receipts, false)}</b></td><td class="a"><b>${money(s.disb, false)}</b></td><td class="a"><b>${money(s.end, false)}</b></td></tr></table></div></section>`;
+    <tr><td><b>Total</b></td><td class="a"><b>${money(s.receipts, false)}</b></td><td class="a"><b>${money(s.disb, false)}</b></td><td class="a"><b>${money(s.end, false)}</b></td></tr></table></div></section>
+  <section class="panel"><h3>Tithe of Tithes</h3>
+    <div class="an-tiles"><div class="an-tile"><div class="small muted">Tithes</div><div class="an-v">${money(T.tithe)}</div><div class="small muted">${T.n} tithers</div></div>
+      <div class="an-tile"><div class="small muted">Tithe of Tithes (${totRate()}%)</div><div class="an-v">${money(T.tot)}</div><div class="small muted">to remit</div></div>
+      ${sr ? `<div class="an-tile"><div class="small muted">Savings (${sr}%)</div><div class="an-v">${money(T.sav)}</div><div class="small muted">to set aside</div></div>` : ""}</div>
+    <div class="scroll"><table class="st small"><tr><th></th><th class="a">Tithes</th><th class="a">Tithe of Tithes</th>${sr ? `<th class="a">Savings</th>` : ""}</tr>
+      ${ts.rows.map((r) => `<tr><td>${esc(r.label)}</td><td class="a">${money(r.tithe, false)}</td><td class="a">${money(r.tot, false)}</td>${sr ? `<td class="a">${money(r.sav, false)}</td>` : ""}</tr>`).join("")}
+      ${ts.rows.length > 1 ? `<tr><td><b>Total</b></td><td class="a"><b>${money(T.tithe, false)}</b></td><td class="a"><b>${money(T.tot, false)}</b></td>${sr ? `<td class="a"><b>${money(T.sav, false)}</b></td>` : ""}</tr>` : ""}</table></div>
+    <div class="small muted">GCash and online tithes count in the month they were received. Rates are in Settings.</div></section>`;
 }
 // Hover / tap tooltip for chart marks
 (function () {
@@ -3388,7 +3408,7 @@ function loadSample() {
     if (myRole() === "backup") { ui.view = "report"; ui.tab = "in"; } }
   getMcp().then((m) => { ui.hasDrive = !!m; if (m) requestRender(); });
   const hash = (location.hash || "").slice(1);
-  if (["home", "report", "givers", "settings", "analysis"].includes(hash) && canView(hash)) ui.view = hash;
+  if (["home", "report", "givers", "settings", "reports", "visual"].includes(hash) && canView(hash)) ui.view = hash;
   ui.booted = true;
   render();
 })();
