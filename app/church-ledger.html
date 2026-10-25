@@ -1145,7 +1145,7 @@ async function statementImage(w) {
   let H = P + 150 + R.reduce((s, [, , k]) => s + rowH(k), 0) + 40;
   if (givers.length) H += 60 + 40 + givers.length * 38 + 30;
   const sigDocs = w.fund === "all" ? w._docs || [] : [w];
-  const sigImgs = await Promise.all(sigDocs.map((d) => Promise.all(["verified", "noted"].map((l) => new Promise((ok) => { const src = d.sigs && d.sigs[l] && d.sigs[l].img; if (!src) return ok(null); const im = new Image(); im.onload = () => ok(im); im.onerror = () => ok(null); im.src = src; })))));
+  const sigImgs = await Promise.all(sigDocs.map((d) => Promise.all(SIG_LINES.map((l) => new Promise((ok) => { const src = d.sigs && d.sigs[l] && d.sigs[l].img; if (!src) return ok(null); const im = new Image(); im.onload = () => ok(im); im.onerror = () => ok(null); im.src = src; })))));
   const sigH = sigImgs.some((x) => x.some(Boolean)) ? 70 : 0;
   H += (w.fund === "all" ? Math.max(1, (w._docs || []).length) * (140 + sigH) : 130 + sigH) + P;
   const c = document.createElement("canvas"); c.width = W; c.height = H;
@@ -1196,7 +1196,7 @@ async function statementImage(w) {
   sets.forEach(([label, d], si) => {
     if (label) { text(label.toUpperCase(), P, y + 24, `700 18px ${sans}`, muted); y += 20; }
     const sig = [["Counted", d.preparedBy], ["Verified", d.countedBy], ["Noted", d.approvedBy]];
-    const imgs = [null, ...(sigImgs[si] || [])];
+    const imgs = sigImgs[si] || [];
     if (sigH) { imgs.forEach((im, i) => { if (!im) return; const x = P + i * (sw + 20), h = 90, w2 = Math.min(sw, (im.width / im.height) * h); g.drawImage(im, x + (sw - w2) / 2, y + 2, w2, h); }); y += sigH; }
     sig.forEach(([l, v], i) => { const x = P + i * (sw + 20); g.fillStyle = ink; g.fillRect(x, y + 70, sw, 2);
       text(v || "", x + sw / 2, y + 60, `600 22px ${sans}`, ink, "center", sw); text(l, x + sw / 2, y + 100, `400 18px ${sans}`, muted, "center", sw); });
@@ -2005,11 +2005,11 @@ function weekStatementHTML(w) {
     </div>
     ${all ? `<div class="panel"><span class="label">Signatures per fund</span>
       <table class="st small"><tr class="sec"><td>Fund</td><td>Counted</td><td>Verified</td><td>Noted</td></tr>
-      ${docs.map((d) => `<tr><td><b>${esc(fundName(d.fund))}</b></td><td>${esc(d.preparedBy || "–")}</td><td>${esc(d.countedBy || "–")}${d.sigs && d.sigs.verified ? " ✓" : ""}</td><td>${esc(d.approvedBy || "–")}${d.sigs && d.sigs.noted ? " ✓" : ""}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">No reports yet.</td></tr>`}</table></div>`
+      ${docs.map((d) => `<tr><td><b>${esc(fundName(d.fund))}</b></td><td>${esc(d.preparedBy || "–")}${sigTick(d, "counted")}</td><td>${esc(d.countedBy || "–")}${sigTick(d, "verified")}</td><td>${esc(d.approvedBy || "–")}${sigTick(d, "noted")}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">No reports yet.</td></tr>`}</table></div>`
     : `<div class="sign">
-      <div><span class="line">${esc(w.preparedBy || "")}</span><span>Counted</span></div>
-      <div>${w.sigs && w.sigs.verified ? `<img class="esig" src="${esc(w.sigs.verified.img)}" alt="Signature">` : ""}<span class="line">${esc(w.countedBy || "")}</span><span>Verified</span></div>
-      <div>${w.sigs && w.sigs.noted ? `<img class="esig" src="${esc(w.sigs.noted.img)}" alt="Signature">` : ""}<span class="line">${esc(w.approvedBy || "")}</span><span>Noted</span></div>
+      <div>${sigImg(w, "counted")}<span class="line">${esc(w.preparedBy || "")}</span><span>Counted</span></div>
+      <div>${sigImg(w, "verified")}<span class="line">${esc(w.countedBy || "")}</span><span>Verified</span></div>
+      <div>${sigImg(w, "noted")}<span class="line">${esc(w.approvedBy || "")}</span><span>Noted</span></div>
     </div>`}
     ${w.notes ? `<div class="small"><b>Remarks:</b> ${esc(w.notes)}</div>` : ""}
   </div>
@@ -2035,7 +2035,7 @@ function sheetSummary(w, locked) {
     ${totals}
     ${all ? `<div class="panel"><span class="label">Signatures per fund</span>
       <table class="st small"><tr class="sec"><td>Fund</td><td>Counted</td><td>Verified</td><td>Noted</td></tr>
-      ${w._docs.map((d) => `<tr><td><b>${esc(fundName(d.fund))}</b></td><td>${esc(d.preparedBy || "–")}</td><td>${esc(d.countedBy || "–")}${d.sigs && d.sigs.verified ? " ✓" : ""}</td><td>${esc(d.approvedBy || "–")}${d.sigs && d.sigs.noted ? " ✓" : ""}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">No reports yet.</td></tr>`}</table></div>
+      ${w._docs.map((d) => `<tr><td><b>${esc(fundName(d.fund))}</b></td><td>${esc(d.preparedBy || "–")}${sigTick(d, "counted")}</td><td>${esc(d.countedBy || "–")}${sigTick(d, "verified")}</td><td>${esc(d.approvedBy || "–")}${sigTick(d, "noted")}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">No reports yet.</td></tr>`}</table></div>
     ${reviewBlock(w)}
   </div>` : `
     <div class="panel"><span class="label">Notes & signatures</span>
@@ -2051,9 +2051,9 @@ function sheetSummary(w, locked) {
       </div>
     </div>
     <div class="sign">
-      <div><span class="line">${esc(w.preparedBy || "")}</span><span>Counted</span></div>
-      <div>${w.sigs && w.sigs.verified ? `<img class="esig" src="${esc(w.sigs.verified.img)}" alt="Signature">` : ""}<span class="line">${esc(w.countedBy || "")}</span><span>Verified</span></div>
-      <div>${w.sigs && w.sigs.noted ? `<img class="esig" src="${esc(w.sigs.noted.img)}" alt="Signature">` : ""}<span class="line">${esc(w.approvedBy || "")}</span><span>Noted</span></div>
+      <div>${sigImg(w, "counted")}<span class="line">${esc(w.preparedBy || "")}</span><span>Counted</span></div>
+      <div>${sigImg(w, "verified")}<span class="line">${esc(w.countedBy || "")}</span><span>Verified</span></div>
+      <div>${sigImg(w, "noted")}<span class="line">${esc(w.approvedBy || "")}</span><span>Noted</span></div>
     </div>
     ${reviewBlock(w)}
   </div>
@@ -2062,10 +2062,16 @@ function sheetSummary(w, locked) {
 }
 
 // ---------- E-signatures and reviewer comments ----------
-/** Who may e-sign a line: Verified = admin; Noted = Pastor or admin. Comments: Pastor or admin. */
-const canSign = (line) => typeof Fb !== "undefined" && Fb.on && !!Fb.user && (isAdmin() || (line === "noted" && myRole() === "pastor"));
+/** Who may e-sign a line: Counted = whoever enters that fund (holder, backup, admin); Verified = admin; Noted = Pastor or admin.
+ *  Comments: Pastor or admin. */
+const canSign = (line, d) => typeof Fb !== "undefined" && Fb.on && !!Fb.user && (isAdmin() || (line === "noted" && myRole() === "pastor")
+  || (line === "counted" && myRole() !== "pastor" && myRole() !== "viewer" && (d ? canEditFund(d.fund || "cash") : canEditAny())));
+const SIG_LINES = ["counted", "verified", "noted"];
+const SIG_LABEL = { counted: "Counted", verified: "Verified", noted: "Noted" };
+const sigImg = (d, line) => d.sigs && d.sigs[line] ? `<img class="esig" src="${esc(d.sigs[line].img)}" alt="Signature">` : "";
+const sigTick = (d, line) => d.sigs && d.sigs[line] ? " ✓" : "";
 const canComment = () => typeof Fb !== "undefined" && Fb.on && !!Fb.user && (isAdmin() || myRole() === "pastor");
-const SIG_FIELD = { verified: "countedBy", noted: "approvedBy" };
+const SIG_FIELD = { counted: "preparedBy", verified: "countedBy", noted: "approvedBy" };
 async function mySignature() {
   if (Fb._sig !== undefined) return Fb._sig;
   try { const d = await Fb.db.doc("signatures/" + Fb.user.email.toLowerCase()).get(); Fb._sig = (d.exists && d.data().img) || null; } catch { Fb._sig = null; }
@@ -2093,14 +2099,15 @@ function signaturePad(onSaved) {
 }
 /** E-sign one line on a report (or every fund's report when viewing All funds). */
 async function eSign(line, docs) {
-  if (!canSign(line)) return;
+  docs = docs.filter((d) => canSign(line, d)); if (!docs.length) return;
   const img = await mySignature(); if (!img) return signaturePad(() => eSign(line, docs));
   const me = { name: myName(), email: Fb.user.email.toLowerCase(), at: Date.now(), img };
-  for (const d of docs) Store.patchWeek(d, { sigs: { ...(d.sigs || {}), [line]: me }, [SIG_FIELD[line]]: me.name });
-  render(); toast(`E-signed as ${line === "noted" ? "Noted" : "Verified"}.`);
+  for (const d of docs) Store.patchWeek(d, { sigs: { ...(d.sigs || {}), [line]: me }, [SIG_FIELD[line]]: me.name, ...(line === "counted" ? { preparedByEmail: me.email } : {}) });
+  render(); toast(`E-signed as ${SIG_LABEL[line]}.`);
 }
 function unSign(line, docs) {
-  for (const d of docs) { const s = { ...(d.sigs || {}) }; delete s[line]; Store.patchWeek(d, { sigs: s }); }
+  const me = (Fb.user.email || "").toLowerCase();
+  for (const d of docs.filter((d) => canSign(line, d) && (isAdmin() || (d.sigs || {})[line]?.email === me))) { const s = { ...(d.sigs || {}) }; delete s[line]; Store.patchWeek(d, { sigs: s }); }
   render(); toast("E-signature removed.");
 }
 function addComment(d, text) {
@@ -2114,14 +2121,15 @@ function reviewBlock(w) {
   const docs = (w.fund === "all" ? w._docs || [] : [w]).filter((d) => d && !d._draft);
   if (!docs.length) return "";
   const signedBy = (line) => docs.map((d) => (d.sigs || {})[line]).filter(Boolean);
-  const btns = ["verified", "noted"].filter(canSign).map((line) => {
-    const lab = line === "noted" ? "Noted" : "Verified", mine = signedBy(line).filter((x) => x.email === (Fb.user.email || "").toLowerCase());
-    return mine.length === docs.length ? `<button class="btn small ghost" data-unsign="${line}">Remove my e-signature (${lab})</button>` : `<button class="btn primary" data-esign="${line}">E-sign as ${lab}${docs.length > 1 ? ` (${docs.length} funds)` : ""}</button>`;
+  const btns = SIG_LINES.map((line) => {
+    const mineDocs = docs.filter((d) => canSign(line, d)); if (!mineDocs.length) return "";
+    const lab = SIG_LABEL[line], mine = mineDocs.filter((d) => (d.sigs || {})[line]?.email === (Fb.user.email || "").toLowerCase());
+    return mine.length === mineDocs.length ? `<button class="btn small ghost" data-unsign="${line}">Remove my e-signature (${lab})</button>` : `<button class="btn primary" data-esign="${line}">E-sign as ${lab}${mineDocs.length > 1 ? ` (${mineDocs.length} funds)` : ""}</button>`;
   }).join("");
   const comments = docs.flatMap((d) => (d.comments || []).map((c) => ({ ...c, d })));
   return `<div class="panel review"><span class="label">E-signatures</span>
-      ${["verified", "noted"].map((line) => { const s = signedBy(line); return s.length ? `<div class="small">✓ <b>${line === "noted" ? "Noted" : "Verified"}</b> by ${esc([...new Set(s.map((x) => x.name))].join(", "))} · ${esc(new Date(Math.max(...s.map((x) => x.at))).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))}${docs.length > 1 ? ` · ${s.length}/${docs.length} funds` : ""}</div>` : ""; }).join("") || `<div class="small muted">Not e-signed yet.</div>`}
-      ${btns ? `<div class="row">${btns}${canSign("noted") ? `<button class="btn small ghost" data-action="sig-pad">Change my signature</button>` : ""}</div>` : ""}
+      ${SIG_LINES.map((line) => { const s = signedBy(line); return s.length ? `<div class="small">✓ <b>${SIG_LABEL[line]}</b> by ${esc([...new Set(s.map((x) => x.name))].join(", "))} · ${esc(new Date(Math.max(...s.map((x) => x.at))).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))}${docs.length > 1 ? ` · ${s.length}/${docs.length} funds` : ""}</div>` : ""; }).join("") || `<div class="small muted">Not e-signed yet.</div>`}
+      ${btns ? `<div class="row">${btns}<button class="btn small ghost" data-action="sig-pad">Change my signature</button></div>` : ""}
     </div>
     <div class="panel review"><span class="label">Comments ${comments.length ? `(${comments.length})` : ""}</span>
       ${comments.map((c) => `<div class="comment"><div class="small"><b>${esc(c.name)}</b> <span class="muted">${esc(c.role || "")} · ${esc(new Date(c.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))}${docs.length > 1 ? " · " + esc(fundName(c.d.fund)) : ""}</span>
@@ -2992,7 +3000,7 @@ function buildStatementSheet(w) {
   put([null, "Counted:", null, "Verified:", null, null, "Noted:"]);
   if (all) (w._docs || []).forEach((d) => put([`${fundName(d.fund)}`, d.preparedBy || "______________", null, d.countedBy || "______________", null, null, d.approvedBy || "______________"]));
   else put([null, w.preparedBy || "____________________", null, w.countedBy || "____________________", null, null, w.approvedBy || "____________________"]);
-  const esNote = (d) => ["verified", "noted"].filter((l) => d.sigs && d.sigs[l]).map((l) => `${l === "noted" ? "Noted" : "Verified"}: e-signed by ${d.sigs[l].name} on ${new Date(d.sigs[l].at).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}`).join(" · ");
+  const esNote = (d) => SIG_LINES.filter((l) => d.sigs && d.sigs[l]).map((l) => `${SIG_LABEL[l]}: e-signed by ${d.sigs[l].name} on ${new Date(d.sigs[l].at).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}`).join(" · ");
   for (const d of all ? w._docs || [] : [w]) { const n = esNote(d); if (n) put([null, (all ? fundName(d.fund) + " · " : "") + n]); }
   const ws = XLSX.utils.aoa_to_sheet(A);
   ws["!cols"] = [{ wch: 5 }, { wch: 34 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 16 }, { wch: 12 }, { wch: 14 }, { wch: 18 }];
