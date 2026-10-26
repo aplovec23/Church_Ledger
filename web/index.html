@@ -1951,7 +1951,7 @@ function sheetOut(w, locked) {
       <option value="">Choose…</option>${[...new Set([...accts, acctOf(r)].filter(Boolean))].map((a) => `<option ${a === acctOf(r) ? "selected" : ""}>${esc(a)}</option>`).join("")}</select></td>
     <td class="w-desc"><input id="ds_${r.id}" data-out="${r.id}" data-k="description" value="${esc(r.description || "")}" placeholder="What for?" ${dis}></td>
     <td class="w-note"><input id="rb_${r.id}" data-out="${r.id}" data-k="receivedBy" value="${esc(r.receivedBy || "")}" placeholder="Name" ${dis}></td>
-    ${online ? `<td class="w-short"><input id="orf_${r.id}" data-out="${r.id}" data-k="ref" value="${esc(r.ref || "")}" placeholder="Ref #" ${dis}></td>` : ""}
+    <td class="w-short"><input id="orf_${r.id}" data-out="${r.id}" data-k="ref" value="${esc(r.ref || "")}" placeholder="${online ? "Ref #" : "Optional"}" ${dis} aria-label="Reference number (optional)"></td>
   </tr>`).join("");
   const trs = w.transfers.map((x) => `<tr>
     <td class="rn">${locked ? "" : `<button class="minus" data-del-tr="${x.id}" aria-label="Remove">−</button>`}</td>
@@ -1962,10 +1962,10 @@ function sheetOut(w, locked) {
   const incoming = others.flatMap((f) => ((docFor(f, w.id) || {}).transfers || []).filter((x) => x.to === w.fund).map((x) => ({ ...x, from: f })));
   return `
   <div class="scroll"><table class="sheet">
-    <thead><tr><th class="rn"></th><th class="sticky2">Date</th><th>Amount</th><th>Type</th><th>Description</th><th>Received by</th>${online ? "<th>Ref #</th>" : ""}</tr></thead>
+    <thead><tr><th class="rn"></th><th class="sticky2">Date</th><th>Amount</th><th>Type</th><th>Description</th><th>Received by</th><th>Ref #</th></tr></thead>
     <tbody>${rows}
-      ${locked ? "" : `<tr class="addrow"><td class="rn"></td><td class="sticky2"><button class="btn add" data-action="add-out">+ Add expense</button></td><td colspan="${online ? 5 : 4}"></td></tr>`}</tbody>
-    <tfoot><tr><td class="rn"></td><td class="sticky2 txt">Total</td><td class="calc" id="tot_out">${money(t.disb, false)}</td><td colspan="${online ? 4 : 3}"></td></tr></tfoot>
+      ${locked ? "" : `<tr class="addrow"><td class="rn"></td><td class="sticky2"><button class="btn add" data-action="add-out">+ Add expense</button></td><td colspan="5"></td></tr>`}</tbody>
+    <tfoot><tr><td class="rn"></td><td class="sticky2 txt">Total</td><td class="calc" id="tot_out">${money(t.disb, false)}</td><td colspan="4"></td></tr></tfoot>
   </table></div>
   <details class="panel mid" id="trBox" ${(ui.trOpenFor === w.fund + "|" + w.id ? ui.trOpen : w.transfers.length || incoming.length) ? "open" : ""}>
     <summary><b>Move money</b><span class="spacer"></span><span class="num muted">${t.tOut || t.tIn ? `${t.tIn ? "+" + money(t.tIn) : ""} ${t.tOut ? "−" + money(t.tOut) : ""}` : "None"}</span></summary>
