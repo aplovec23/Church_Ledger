@@ -387,6 +387,14 @@ function sundayOf(s) { const d = parseISO(s); const dow = d.getDay(); d.setDate(
 const fmtDate = (s, opt = { month: "short", day: "numeric", year: "numeric" }) => parseISO(s).toLocaleDateString("en-US", opt);
 const fmtLong = (s) => fmtDate(s, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
 function isoWeekNo(s) { const d = parseISO(s); const t = new Date(d.getFullYear(), d.getMonth(), d.getDate()); t.setDate(t.getDate() + 3 - ((t.getDay() + 6) % 7)); const w1 = new Date(t.getFullYear(), 0, 4); return 1 + Math.round(((t - w1) / 864e5 - 3 + ((w1.getDay() + 6) % 7)) / 7); }
+/** "Weekly Summary for October 26 – November 1, 2026" (Monday to Sunday, full month names). */
+function weeklySummaryTitle(sun) {
+  const a = parseISO(addDays(sun, -6)), b = parseISO(sun);
+  const M = (d) => d.toLocaleDateString("en-US", { month: "long" });
+  const range = a.getFullYear() !== b.getFullYear() ? `${M(a)} ${a.getDate()}, ${a.getFullYear()} – ${M(b)} ${b.getDate()}, ${b.getFullYear()}`
+    : a.getMonth() !== b.getMonth() ? `${M(a)} ${a.getDate()} – ${M(b)} ${b.getDate()}, ${b.getFullYear()}` : `${M(a)} ${a.getDate()}–${b.getDate()}, ${b.getFullYear()}`;
+  return `Weekly Summary for ${range}`;
+}
 function periodLabel(sun) {
   const start = addDays(sun, -6); const a = parseISO(start), b = parseISO(sun);
   const sameMonth = a.getMonth() === b.getMonth();
@@ -1196,7 +1204,7 @@ async function statementImage(w) {
   text(state.settings.churchName || "Church", W / 2, y + 40, `700 40px ${sans}`, ink, "center");
   const fh = w.fund === "all" ? "ALL FUNDS" : `${fundName(w.fund).toUpperCase()}${fundCfg(w.fund).holder ? ` · HELD BY ${fundCfg(w.fund).holder.toUpperCase()}` : ""}`;
   text(`STATEMENT OF ACCOUNT · ${fh}`, W / 2, y + 82, `600 22px ${sans}`, muted, "center");
-  text(`Sunday Service · ${fmtDate(w.id, { month: "long", day: "numeric", year: "numeric" })}`, W / 2, y + 118, `400 26px ${sans}`, ink, "center");
+  text(weeklySummaryTitle(w.id), W / 2, y + 118, `400 26px ${sans}`, ink, "center");
   y += 140; g.fillStyle = ink; g.fillRect(P, y, IW, 3); y += 10;
   // statement lines
   for (const [label, amt, k] of R) {
@@ -2040,7 +2048,7 @@ function weekStatementHTML(w) {
       <div class="church">${esc(state.settings.churchName || "Church Name")}</div>
       <div class="doc">Statement of Account${all ? " · All funds" : ` · ${esc(fundName(w.fund))}`}</div>
       ${!all && fundCfg(w.fund).holder ? `<div class="small">Held by ${esc(fundCfg(w.fund).holder)}</div>` : ""}
-      <div class="small">Sunday Service, ${esc(fmtDate(w.id, { month: "long", day: "numeric", year: "numeric" }))} · Week ${isoWeekNo(w.id)} (${periodLabel(w.id)})</div>
+      <div class="small">${esc(weeklySummaryTitle(w.id))} · Week ${isoWeekNo(w.id)}</div>
       <div><span class="pill ${weekStatus(w).key}">${weekStatus(w).text}</span></div>
     </div>
     <div class="st-scroll"><table class="st">${stRows}</table></div>
@@ -2078,7 +2086,7 @@ function sheetSummary(w, locked) {
   <div class="statement">
     <div class="st-head">
       <div class="doc">Sign-off${all ? " · All funds" : ` · ${esc(fundName(w.fund))}`}</div>
-      <div class="small">Sunday Service, ${esc(fmtDate(w.id, { month: "long", day: "numeric", year: "numeric" }))}</div>
+      <div class="small">${esc(weeklySummaryTitle(w.id))}</div>
     </div>
     ${totals}
     ${all ? `<div class="panel"><span class="label">Signatures per fund</span>
@@ -3033,7 +3041,7 @@ function buildStatementSheet(w) {
   const merge = (r, c1, c2) => merges.push({ s: { r: r - 1, c: c1 }, e: { r: r - 1, c: c2 } });
   merge(put([S.churchName || "Church", null]), 0, 7);
   const fd = w.fund || "cash", all = fd === "all";
-  merge(put([null, `Statement of Account · ${all ? "All funds" : fundName(fd)}${!all && fundCfg(fd).holder ? ` (held by ${fundCfg(fd).holder})` : ""} · Sunday Service, ${fmtDate(w.id, { month: "long", day: "numeric", year: "numeric" })}`]), 1, 7);
+  merge(put([null, `Statement of Account · ${all ? "All funds" : fundName(fd)}${!all && fundCfg(fd).holder ? ` (held by ${fundCfg(fd).holder})` : ""} · ${weeklySummaryTitle(w.id)}`]), 1, 7);
   const rPrev = put([null, all ? "Previous balance (all funds)" : fd === "cash" ? "Previous Statement Cash On Hand" : `Previous balance · ${fundName(fd)}`, n(t.begin)]);
   put([]);
   // Wednesday (names + Wednesday No Name, with its own total)
