@@ -1297,11 +1297,70 @@ function prevPeriod(p) {
   const d = new Date(y, m - p.months.length, 1); return periodOf(p.kind, periodKeyFor(p.kind, iso(d).slice(0, 7)));
 }
 /** Periods of a kind that have reports, newest first. */
-function periodKeys(kind, ids) { if (kind === "week") return ids.slice().sort().reverse(); return [...new Set(ids.map((id) => periodKeyFor(kind, id.slice(0, 7))))].sort().reverse(); }
+function periodKeys(kind, ids) { if (kind === "week") return ids.slice().sort().reverse(); return [...new Set(ids.flatMap((id) => [id, addDays(id, -6)]).map((d) => periodKeyFor(kind, d.slice(0, 7))))].sort().reverse(); }
 const reportIds = () => allWeekIds().filter((id) => fundIds().some((f) => docFor(f, id) && !docFor(f, id)._draft));
 
-/** Totals for every Sunday report inside a period, for one fund or all funds. */
+// ---------- dated movements (month, quarter, midyear and year reports go by the date of each entry) ----------
+/** One week report's own money movements, each with its date: giving in, cash out, moves out to and in from other funds. */
+function docMoves(f, w) {
+  fixWeek(w); const id = w.id, m = [];
+  const inn = (date, r) => { const v = rowTotal(r); if (v) m.push({ date, d: v }); };
+  for (const r of w.cashIn) inn(rowDate(w, r), r);
+  const rest = { ...w.noName };
+  for (const p of w.noNameParts || []) { inn(p.date, p); for (const [k] of IN_COLS) rest[k] = (rest[k] || 0) - (p[k] || 0); }
+  inn(id, rest); inn(w.midweek.date || addDays(id, -4), w.midweek);
+  for (const r of w.cashOut) if (r.amount) m.push({ date: r.date || id, d: -r.amount });
+  for (const x of w.transfers || []) if (x.amount) m.push({ date: x.date || id, d: -x.amount });
+  for (const g of fundIds()) if (g !== f) { const o = docFor(g, id); if (o) for (const x of o.transfers || []) if (x.to === f && x.amount) m.push({ date: x.date || id, d: x.amount }); }
+  return m;
+}
+/** A fund's balance at the start of a day, adding up every entry by its own date.
+ *  A typed-in starting balance on a report counts from that report's Monday (the first report's from the start). */
+function balanceBefore(f, date) {
+  const ids = sortedWeekIds(f).filter((id) => { const w = docFor(f, id); return w && !w._draft; });
+  // a starting balance on the fund's first report is its opening balance, whatever the dates of that week's entries
+  let start = null; for (const id of ids) if (docFor(f, id).beginOverride != null && (addDays(id, -6) <= date || id === ids[0])) start = id;
+  let bal = start ? docFor(f, start).beginOverride : 0;
+  for (const id of ids) { if (start && id < start) continue; for (const m of docMoves(f, docFor(f, id))) if (m.date < date) bal += m.d; }
+  return bal;
+}
+/** Everything dated from..to for the funds: giving (by date received), cash out, and moves between funds. */
+function datedMoves(from, to, funds) {
+  const ins = givingEntries(from, to, funds), outs = [], tr = [];
+  const inRange = (d) => d >= from && d <= to;
+  for (const f of fundIds()) for (const id of sortedWeekIds(f)) {
+    const w = docFor(f, id); if (!w || w._draft) continue; fixWeek(w);
+    if (funds.includes(f)) for (const r of w.cashOut) { const d = r.date || id; if (r.amount && inRange(d)) outs.push({ date: d, f, amt: r.amount, acct: acctOf(r) || "Unclassified" }); }
+    for (const x of w.transfers || []) { const d = x.date || id; if (x.amount && inRange(d) && (funds.includes(f) || funds.includes(x.to))) tr.push({ date: d, from: f, to: x.to, amt: x.amount }); }
+  }
+  return { ins, outs, tr };
+}
+/** Sums of dated movements for a fund (or "all", where moves between funds cancel out). */
+function sumMoves(mv, fund, from, to) {
+  const inR = (x) => x.date >= from && x.date <= to, mine = (f) => fund === "all" || f === fund;
+  const s = { col: {}, receipts: 0, disb: 0, tIn: 0, tOut: 0, byAccount: {}, otherBy: {}, givers: new Set(), n: 0 };
+  for (const e of mv.ins) if (inR(e) && mine(e.f)) { s.n++;
+    for (const [k] of IN_COLS) { s.col[k] = (s.col[k] || 0) + (e[k] || 0); s.receipts += e[k] || 0; }
+    if (e.other) { const k = titleCase(e.otherNote || "Unspecified"); s.otherBy[k] = (s.otherBy[k] || 0) + e.other; }
+    if (!e.key.startsWith("~")) s.givers.add(e.key); }
+  for (const o of mv.outs) if (inR(o) && mine(o.f)) { s.n++; s.disb += o.amt; s.byAccount[o.acct] = (s.byAccount[o.acct] || 0) + o.amt; }
+  if (fund !== "all") for (const x of mv.tr) if (inR(x)) { if (x.from === fund) { s.tOut += x.amt; s.n++; } if (x.to === fund) { s.tIn += x.amt; s.n++; } }
+  s.net = s.receipts - s.disb - s.tOut + s.tIn;
+  return s;
+}
+/** Month: Monday–Sunday weeks cut at the month's edges. Longer periods: one row per month. */
+function periodBuckets(per) {
+  if (per.kind !== "month") return per.months.map((ym) => ({ ym, from: ym + "-01", to: lastDay(+ym.slice(0, 4), +ym.slice(5, 7) - 1), label: fmtDate(ym + "-01", { month: "short", year: per.kind === "year" ? undefined : "numeric" }) }));
+  const out = []; let a = per.from;
+  while (a <= per.to) { const b = sundayOf(a) < per.to ? sundayOf(a) : per.to;
+    const mo = (d) => fmtDate(d, { month: "short" }), dd = (d) => +d.slice(8, 10);
+    out.push({ from: a, to: b, label: a === b ? `${mo(a)} ${dd(a)}` : `${mo(a)} ${dd(a)}–${dd(b)}` }); a = addDays(b, 1); }
+  return out;
+}
+
+/** Totals for a period. Week: the Monday–Sunday report. Month, quarter, midyear, year: every entry by its own date. */
 function periodData(per, fund) {
+  if (per.kind !== "week") return datedPeriodData(per, fund);
   const funds = fund === "all" ? fundIds() : [fund];
   const ids = allWeekIds().filter((id) => id >= per.from && id <= per.to && funds.some((f) => docFor(f, id) && !docFor(f, id)._draft)).sort();
   if (!ids.length) return null;
@@ -1321,6 +1380,22 @@ function periodData(per, fund) {
   s.funds = fund === "all" ? fundBalances(ids[ids.length - 1]).map((b) => ({ ...b, begin: openOf(b.f) })) : null;
   const byMonth = per.months.map((ym) => { const ws = weeks.filter((x) => x.id.startsWith(ym)); return { ym, n: ws.length, in: ws.reduce((a, x) => a + x.t.receipts, 0), out: ws.reduce((a, x) => a + x.t.disb, 0), end: ws.length ? ws[ws.length - 1].t.end : null }; });
   return { per, ym: per.key, fund, ids, weeks, s, byMonth };
+}
+function datedPeriodData(per, fund) {
+  const funds = fund === "all" ? fundIds() : [fund];
+  const ids = allWeekIds().filter((id) => id >= per.from && id <= per.to && funds.some((f) => docFor(f, id) && !docFor(f, id)._draft)).sort();
+  const mv = datedMoves(per.from, per.to, funds);
+  const s = sumMoves(mv, fund, per.from, per.to);
+  if (!ids.length && !s.n) return null;
+  const weeks = ids.map((id) => { const w = reportFor(fund, id); return { id, w, t: weekTotals(w) }; });
+  const beginOf = (f) => balanceBefore(f, per.from);
+  s.begin = funds.reduce((a, f) => a + beginOf(f), 0); s.end = s.begin + s.net;
+  s.byFund = {}; s.funds = null;
+  if (fund === "all") s.funds = fundIds().map((f) => { const x = sumMoves(mv, f, per.from, per.to), b = beginOf(f); s.byFund[f] = { in: x.receipts, out: x.disb }; return { f, name: fundName(f), holder: fundCfg(f).holder, begin: b, end: b + x.net }; });
+  let run = s.begin;
+  const buckets = periodBuckets(per).map((b) => { const x = sumMoves(mv, fund, b.from, b.to); run += x.net; return { ...b, n: x.n, in: x.receipts, out: x.disb, col: x.col, end: run }; });
+  const byMonth = per.kind === "month" ? [{ ym: per.key, n: s.n, in: s.receipts, out: s.disb, end: s.end }] : buckets.map((b) => ({ ym: b.ym, n: b.n, in: b.in, out: b.out, end: b.end }));
+  return { per, ym: per.key, fund, ids, weeks, s, byMonth, buckets, dated: true };
 }
 function monthData(ym, fund) { return periodData(periodOf("month", ym), fund); }
 /** Lines of the period statement: [label, amount|null, kind] like statementRows. */
@@ -1360,6 +1435,7 @@ function monthSigners(fund) { const c = fundCfg(fund === "all" ? "cash" : fund);
 function periodTable(md) {
   if (md.per.kind === "week") return (md.fund === "all" ? fundIds() : [md.fund]).map((f) => { const d = docFor(f, md.per.key), t = d ? weekTotals(d) : null, b = t ? t.begin : fundBegin(f, md.per.key);
     return { label: fundName(f), in: t ? t.receipts : 0, out: t ? t.disb : 0, end: t ? t.end : b, col: t ? t.col : {} }; });
+  if (md.dated) return md.buckets.filter((b) => b.n || md.per.kind === "month").filter((b) => b.from <= todayISO()).map((b) => ({ label: b.label, in: b.in, out: b.out, end: b.end, col: b.col }));
   if (md.per.kind === "month") return md.weeks.map(({ id, t }) => ({ label: fmtDate(id, { month: "short", day: "numeric" }), in: t.receipts, out: t.disb, end: t.end, col: t.col }));
   return md.byMonth.filter((m) => m.n).map((m) => { const ws = md.weeks.filter((x) => x.id.startsWith(m.ym)); const col = {}; for (const [k] of IN_COLS) col[k] = ws.reduce((a, x) => a + x.t.col[k], 0);
     return { label: fmtDate(m.ym + "-01", { month: "short", year: md.per.kind === "year" ? undefined : "numeric" }), in: m.in, out: m.out, end: m.end, col }; });
@@ -1377,7 +1453,7 @@ function exportPeriodXlsx(per, fund) {
   const S = state.settings, A = [];
   A.push([S.churchName || "Church"]);
   A.push([`${per.kind === "month" ? "Monthly" : per.kind === "quarter" ? "Quarterly" : per.kind === "half" ? "Midyear" : "Annual"} Statement of Account · ${fundName(fund)} · ${per.label}`]);
-  A.push([`${md.ids.length} Sunday${md.ids.length === 1 ? "" : "s"}${per.kind === "month" ? ": " + md.ids.map((id) => fmtDate(id, { month: "short", day: "numeric" })).join(", ") : ` (${fmtDate(md.ids[0])} to ${fmtDate(md.ids[md.ids.length - 1])})`}`]);
+  A.push([`Entries dated ${fmtDate(per.from, { month: "short", day: "numeric", year: "numeric" })} to ${fmtDate(per.to, { month: "short", day: "numeric", year: "numeric" })} (each by the date received or spent)`]);
   A.push([]);
   for (const [label, amt, k] of monthRows(md)) A.push(k === "sec" ? [label] : [k === "item" ? "   " + label : label, fromCents(amt)]);
   A.push([]);
@@ -1403,7 +1479,7 @@ function exportPeriodXlsx(per, fund) {
   B.push(["Key figures", "This period", ch ? ch.per.label : "Period before", "Change"]);
   B.push(["Total Cash In", fromCents(md.s.receipts), ch ? fromCents(ch.in) : null, ch && ch.dIn != null ? ch.dIn : null]);
   B.push(["Total Cash Out", fromCents(md.s.disb), ch ? fromCents(ch.out) : null, ch && ch.dOut != null ? ch.dOut : null]);
-  B.push(["Average Cash In per Sunday", fromCents(Math.round(md.s.receipts / md.ids.length))]);
+  B.push(["Average Cash In per Sunday", fromCents(Math.round(md.s.receipts / Math.max(1, md.ids.length)))]);
   B.push(["Givers (named)", md.s.givers.size, ch ? ch.givers : null]);
   B.push(["Sundays", md.ids.length]);
   const wa = XLSX.utils.aoa_to_sheet(B);
@@ -1411,7 +1487,7 @@ function exportPeriodXlsx(per, fund) {
     wa[k].z = (c.c === 2 && pctRows.has(c.r)) || c.c === 3 ? "0.0%" : /^(Givers|Sundays)/.test(r[0]) ? "0" : NUMF; }
   wa["!cols"] = [{ wch: 34 }, { wch: 16 }, { wch: 20 }, { wch: 12 }];
   XLSX.utils.book_append_sheet(wb, wa, "Analysis");
-  const gr = giversReport(addDays(md.ids[0], -6), md.ids[md.ids.length - 1], fund);
+  const gr = giversReport(per.from, per.to, fund);
   if (gr.people.length) {
     const G = [["Name", ...IN_COLS.map(([, l]) => l), "Total", "Sundays"]];
     gr.people.forEach((p) => G.push([p.name, ...IN_COLS.map(([k]) => fromCents(p.cols[k] || 0)), fromCents(p.total), p.sundays.size]));
@@ -1807,7 +1883,7 @@ function viewAnalysis(mode = "reports") {
   const per = periodOf(kind, ui.anKey), md = periodData(per, fund);
   const today = todayISO(), ongoing = per.from <= today && per.to >= today && kind !== "week";
   const label = (k) => { const p = periodOf(kind, k); return p.label + (p.from <= today && p.to >= today && kind !== "week" ? " · so far" : ""); };
-  const head = `<section><h1>${title}</h1><div class="small muted">${esc(per.label)}${ongoing ? ` · up to ${esc(fmtDate(md ? md.ids[md.ids.length - 1] : today, { month: "short", day: "numeric" }))}` : ""}</div></section>
+  const head = `<section><h1>${title}</h1><div class="small muted">${esc(per.label)}${ongoing ? ` · up to ${esc(fmtDate(today, { month: "short", day: "numeric" }))}` : ""}</div></section>
   <section class="panel an-ctl">
     ${kinds.length > 1 ? `<div class="seg5x" role="radiogroup" aria-label="View by">${kinds.map(([k, l]) => `<button class="btn ${k === kind ? "primary" : ""}" data-an-kind="${k}" role="radio" aria-checked="${k === kind}">${l}</button>`).join("")}</div>` : ""}
     <div class="grid2"><div class="field"><label class="small" for="anKey">${PERIOD_KINDS.find(([k]) => k === kind)[1]}</label><select id="anKey" data-an-key>${keys.map((k) => `<option value="${k}" ${k === ui.anKey ? "selected" : ""}>${esc(label(k))}</option>`).join("")}</select></div>
@@ -1831,7 +1907,7 @@ function viewAnalysis(mode = "reports") {
     ["Cash Out", money(s.disb), ch ? `${delta(ch.dOut, false)} vs ${esc(ch.per.label)}` : ""],
     ["Net", money(s.receipts - s.disb), s.receipts === s.disb ? "In and out are equal" : s.receipts > s.disb ? "More in than out" : "More out than in"],
     [fund === "all" ? "Total funds now" : fund === "cash" ? "Cash on hand" : "Balance", money(s.end), `Started at ${money(s.begin)}`],
-    ...(kind === "week" ? [] : [["Average per Sunday", money(Math.round(s.receipts / md.ids.length)), `${md.ids.length} Sunday${md.ids.length === 1 ? "" : "s"}`]]),
+    ...(kind === "week" ? [] : [["Average per Sunday", money(Math.round(s.receipts / Math.max(1, md.ids.length))), `${md.ids.length} Sunday${md.ids.length === 1 ? "" : "s"}`]]),
     ["Givers", String(s.givers.size), ch ? `${ch.givers} in ${esc(ch.per.label)}` : "named givers"],
   ];
   const tbl = periodTable(md);
@@ -2955,15 +3031,19 @@ function giversReport(from, to, fund) {
   const funds = fund === "all" ? fundIds() : [fund];
   const per = {}, lines = []; const days = new Set(); let total = 0;
   for (const f of funds) for (const id of sortedWeekIds(f)) {
-    if (id < from || id > to) continue; const w = docFor(f, id); if (!w || w._draft) continue;
-    const add = (key, name, r, ref) => {
-      const v = rowTotal(r); if (!v) return; days.add(id); total += v;
+    // each gift counts on the date it was received (Wednesday, a GCash day, or the Sunday)
+    if (id < from || addDays(id, -6) > to) continue; const w = docFor(f, id); if (!w || w._draft) continue; fixWeek(w);
+    const add = (key, name, r, ref, date) => {
+      const v = rowTotal(r); if (!v || date < from || date > to) return; days.add(date); total += v;
       const p = (per[key] = per[key] || { name, cols: {}, total: 0, sundays: new Set() });
-      for (const [k] of IN_COLS) p.cols[k] = (p.cols[k] || 0) + (r[k] || 0); p.total += v; p.sundays.add(id);
-      lines.push({ id, f, name, r, ref: ref || "" });
+      for (const [k] of IN_COLS) p.cols[k] = (p.cols[k] || 0) + (r[k] || 0); p.total += v; p.sundays.add(date);
+      lines.push({ id: date, week: id, f, name, r, ref: ref || "" });
     };
-    for (const r of w.cashIn) { const g = r.giverId && state.givers[r.giverId]; const [k, nm] = g ? giverKeyName(g.id, g.name) : ["n:" + normName(r.name || "No Name"), r.name || "No Name"]; add(k, nm, r, r.ref); }
-    add("~noname", "No Name", w.noName);
+    for (const r of w.cashIn) { const g = r.giverId && state.givers[r.giverId]; const [k, nm] = g ? giverKeyName(g.id, g.name) : ["n:" + normName(r.name || "No Name"), r.name || "No Name"]; add(k, nm, r, r.ref, rowDate(w, r)); }
+    const rest = { ...w.noName };
+    for (const p of w.noNameParts || []) { add("~noname", "No Name", p, "", p.date); for (const [k] of IN_COLS) rest[k] = (rest[k] || 0) - (p[k] || 0); }
+    add("~noname", "No Name", rest, "", id);
+    add("~noname", "No Name", w.midweek, "", w.midweek.date || addDays(id, -4));
   }
   const people = Object.values(per).sort((a, b) => (a.name === "No Name") - (b.name === "No Name") || a.name.localeCompare(b.name));
   return { from, to, people, lines: lines.sort((a, b) => a.id.localeCompare(b.id) || a.name.localeCompare(b.name)), sundays: days.size, total };
