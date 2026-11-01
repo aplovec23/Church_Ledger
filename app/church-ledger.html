@@ -1895,7 +1895,7 @@ function viewAnalysis(mode = "reports") {
     ${kinds.length > 1 ? `<div class="seg5x" role="radiogroup" aria-label="View by">${kinds.map(([k, l]) => `<button class="btn ${k === kind ? "primary" : ""}" data-an-kind="${k}" role="radio" aria-checked="${k === kind}">${l}</button>`).join("")}</div>` : ""}
     <div class="grid2"><div class="field"><label class="small" for="anKey">${PERIOD_KINDS.find(([k]) => k === kind)[1]}</label><select id="anKey" data-an-key>${keys.map((k) => `<option value="${k}" ${k === ui.anKey ? "selected" : ""}>${esc(label(k))}</option>`).join("")}</select></div>
       <div class="field"><label class="small" for="anFund">Fund</label><select id="anFund" data-an-fund ${fundOpts.length < 2 ? "disabled" : ""}>${fundOpts.map((f) => `<option value="${f}" ${f === fund ? "selected" : ""}>${f === "all" ? "All funds" : esc(fundName(f))}</option>`).join("")}</select></div></div>
-    <div class="row">${mode === "visual" ? `<button class="btn primary" data-an-dl="charts">Download all charts (JPEG)</button>` : `<button class="btn primary" data-an-dl="xlsx">Excel</button><button class="btn" data-an-dl="jpg">Image (JPEG)</button><button class="btn" data-action="tithes-xlsx">Tithes Excel</button>`}</div>
+    <div class="row">${mode === "visual" ? `<button class="btn primary" data-an-dl="charts">Download all charts (JPEG)</button>` : `<button class="btn primary" data-an-dl="xlsx">Excel</button><button class="btn" data-an-dl="jpg">Image (JPEG)</button><button class="btn" data-action="tithes-xlsx">Tithes Excel</button><button class="btn" data-an-dl="cashflow">Cash flow</button>`}</div>
   </section>`;
   if (!md) return head + `<section class="panel small muted">No reports for ${esc(fundName(fund))} in ${esc(per.label)}.</section>`;
   const tFunds = fund === "all" ? fundIds() : [fund], ts = titheSummary(per, tFunds), T = ts.total, sr = savRate();
@@ -2549,6 +2549,7 @@ document.addEventListener("click", (e) => {
   if (d.chartType) { const [id, v] = d.chartType.split(":"); setChartPref(id, v); return render(); }
   if (d.chartDl) { if (!canPage("download")) return; const k = ui.anKind || "year", f = reportFundOpts().includes(ui.anFund) ? ui.anFund : reportFundOpts()[0]; return exportCharts(periodOf(k, ui.anKey), f, d.chartDl); }
   if (d.anDl) { const k = ui.anKind || "year", f = reportFundOpts().includes(ui.anFund) ? ui.anFund : reportFundOpts()[0];
+    if (d.anDl === "cashflow") return exportCashFlow(periodOf(k, ui.anKey), f);
     if (k === "week") { const w = reportFor(f, ui.anKey); return d.anDl === "jpg" ? exportImage(w) : exportXlsx(w); }
     const per = periodOf(k, ui.anKey); return d.anDl === "charts" ? exportCharts(per, f) : d.anDl === "jpg" ? exportPeriodImage(per, f) : exportPeriodXlsx(per, f); }
   if (d.delTr) return removeRow("transfers", d.delTr);
@@ -3194,6 +3195,49 @@ function buildStatementSheet(w) {
   return ws;
 }
 const fileBase = () => (state.settings.churchName || "Church").replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "") || "Church";
+// ---------- Cash flow (same layout as the church's GCash cash-flow sheet) ----------
+const CF_LABEL = { tithe: "Tithes", offering: "Offering", seed: "Sowing", ministry: "Ministry Support", other: "Others" };
+/** Every line of a fund from..to: one line per kind of giving per giver, each expense, each move between funds. */
+function cashFlowLines(f, from, to) {
+  const L = []; let seq = 0;
+  const add = (date, desc, inn, out) => { if (date >= from && date <= to && (inn || out)) L.push({ date, desc, inn, out, seq: seq++ }); };
+  const gifts = (date, name, r) => IN_COLS.forEach(([k]) => { if (r[k] > 0) add(date, `${CF_LABEL[k]}${k === "other" && r.otherNote ? ` (${r.otherNote})` : ""}- ${name}`, r[k], 0); });
+  for (const id of sortedWeekIds(f)) {
+    const w = docFor(f, id); if (!w || w._draft) continue; fixWeek(w);
+    for (const r of w.cashIn) gifts(rowDate(w, r), (r.giverId && state.givers[r.giverId]?.name) || r.name || "No Name", r);
+    const rest = { ...w.noName };
+    for (const p of w.noNameParts || []) { gifts(p.date, "No Name", p); for (const [k] of IN_COLS) rest[k] = (rest[k] || 0) - (p[k] || 0); }
+    gifts(id, "No Name", rest);
+    gifts(w.midweek.date || addDays(id, -4), "No Name (Wednesday)", w.midweek);
+    for (const r of w.cashOut) add(r.date || id, r.description || acctOf(r) || "Expense", 0, r.amount || 0);
+    for (const x of w.transfers || []) add(x.date || id, `Transferred to ${fundName(x.to)}${x.note ? ` · ${x.note}` : ""}`, 0, x.amount || 0);
+    for (const g of fundIds()) if (g !== f) { const o = docFor(g, id); if (o) for (const x of o.transfers || []) if (x.to === f) add(x.date || id, `Transferred from ${fundName(g)}${x.note ? ` · ${x.note}` : ""}`, x.amount || 0, 0); }
+  }
+  return L.sort((a, b) => a.date.localeCompare(b.date) || a.seq - b.seq);
+}
+/** Excel: STATEMENT OF CASH FLOWS (FUND) with Date, Description, In, Out, Remaining; one sheet per fund for "all". */
+function exportCashFlow(per, fund) {
+  if (!window.XLSX) return toast("Excel could not load. Check your internet.");
+  const wb = XLSX.utils.book_new(); const PESO = '"₱"#,##0.00;-"₱"#,##0.00';
+  for (const f of fund === "all" ? fundIds() : [fund]) {
+    const open = balanceBefore(f, per.from), lines = cashFlowLines(f, per.from, per.to);
+    const A = [[(state.settings.churchName || "Church").toUpperCase()], [`STATEMENT OF CASH FLOWS (${fundName(f).toUpperCase()})`], [per.kind === "year" ? per.key : per.label], [], [null, "Opening Balance:", null, null, open / 100], ["Date", "Description", "In", "Out", "Remaining"], []];
+    const first = A.length + 1; let bal = open;
+    A.push([per.from, "Opening Balance", open / 100, null, open / 100]);
+    for (const x of lines) { bal += x.inn - x.out; A.push([x.date, x.desc, x.inn ? x.inn / 100 : null, x.out ? x.out / 100 : null, bal / 100]); }
+    const ws = XLSX.utils.aoa_to_sheet(A);
+    for (let r = first; r <= A.length; r++) {
+      const dc = ws["A" + r]; if (dc) { const [y, m, d] = dc.v.split("-").map(Number); ws["A" + r] = { t: "n", v: Math.round((Date.UTC(y, m - 1, d) - Date.UTC(1899, 11, 30)) / 864e5), z: "d-mmm-yyyy" }; }
+      for (const c of ["C", "D", "E"]) if (ws[c + r]) ws[c + r].z = PESO;
+      // Remaining = previous Remaining + In − Out, so the sheet keeps adding up when edited
+      if (r > first) ws["E" + r] = { t: "n", v: ws["E" + r].v, f: `E${r - 1}+N(C${r})-N(D${r})`, z: PESO };
+    }
+    if (ws.E5) ws.E5.z = PESO;
+    ws["!cols"] = [{ wch: 13 }, { wch: 46 }, { wch: 13 }, { wch: 13 }, { wch: 14 }];
+    XLSX.utils.book_append_sheet(wb, ws, fundName(f).replace(/[\\/?*[\]:]/g, " ").slice(0, 31) || f);
+  }
+  saveFile(`${fileBase()}-${fund === "all" ? "All-Funds" : fundName(fund).replace(/[^a-z0-9]+/gi, "-")}-Cash-Flow-${per.key}.xlsx`, xlsxBlob(wb));
+}
 function xlsxBlob(wb) { return new Blob([XLSX.write(wb, { bookType: "xlsx", type: "array", compression: true })], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }); }
 function exportXlsx(w) {
   if (!window.XLSX) return toast("The Excel library did not load. Check your internet connection and try again.");
