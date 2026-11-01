@@ -518,6 +518,13 @@ const oversight = () => canPage("giving");
 const seeAllFunds = () => ["admin", "pastor", "viewer"].includes(myRole());
 const visibleFunds = () => (seeAllFunds() ? fundIds() : fundIds().filter(canEditFund));
 const canSeeFunds = () => canView("reports") || canPage("visual");
+/** The funds the Tithe of Tithes is paid from (Settings, up to two; GCash by default).
+ *  Their holders may open the all-funds (consolidated) reports to work it out. */
+const totFunds = () => { const v = state.settings.totFunds; return (Array.isArray(v) ? v : ["online"]).filter((f) => fundIds().includes(f)).slice(0, 2); };
+const totHolder = () => !seeAllFunds() && myRole() === "holder" && totFunds().some(canEditFund);
+const canConsolidated = () => seeAllFunds() || totHolder();
+/** Fund choices on Reports and Visuals: all funds combined (when allowed), then each fund the person sees. */
+const reportFundOpts = () => (canConsolidated() ? ["all", ...visibleFunds()] : visibleFunds());
 /** "all" for people who see every fund, else the funds they enter (the Home and list totals). */
 const myScope = () => (seeAllFunds() ? fundIds() : visibleFunds());
 const normPerms = (r) => (Array.isArray(r) ? r : r === "all" ? ["admin"] : r ? [r] : []);
@@ -1154,7 +1161,7 @@ function rangeDialog(defaultId) {
     <div class="${pers.length > 2 ? "seg5" : "seg"}" role="radiogroup" aria-label="Period">${pers.map(([k, l]) => `<button class="btn" data-per="${k}" role="radio">${l}</button>`).join("")}</div>
     <div class="seg segf" role="radiogroup" aria-label="File type">
       <button class="btn" data-kind="xlsx" role="radio">Excel</button><button class="btn" data-kind="jpg" role="radio">Report picture</button><button class="btn" data-kind="charts" role="radio" id="rgCharts">Charts</button></div>
-    <div class="field"><label class="small" for="rgFund">Fund</label><select id="rgFund">${seeAllFunds() ? `<option value="all">All funds (combined)</option>` : ""}${visibleFunds().map((f) => `<option value="${f}" ${ui.view === "report" && !ui.sumAll && ui.tab !== "sum" && f === curFund() ? "" : ""}>${esc(fundLabel(f))}</option>`).join("")}</select></div>
+    <div class="field"><label class="small" for="rgFund">Fund</label><select id="rgFund">${canConsolidated() ? `<option value="all">All funds (combined)</option>` : ""}${visibleFunds().map((f) => `<option value="${f}" ${ui.view === "report" && !ui.sumAll && ui.tab !== "sum" && f === curFund() ? "" : ""}>${esc(fundLabel(f))}</option>`).join("")}</select></div>
     <div class="field" id="rgMonthBox"><label class="small" for="rgMonth" id="rgMonthLbl">Month</label><select id="rgMonth"></select></div>
     <div class="row" id="rgQuick">${Object.keys(quick).map((k) => `<button class="btn small" data-quick="${k}">${k}</button>`).join("")}</div>
     <div class="grid2" id="rgDays"><div class="field"><label class="small" for="rgFrom" id="rgFromLbl">From</label><select id="rgFrom">${opts(d)}</select></div>
@@ -1735,7 +1742,7 @@ const exportMonthImage = (ym, fund) => exportPeriodImage(periodOf("month", ym), 
 /** Every chart on the Visualization page (the period charts plus tithes per month). */
 function visualCharts(md, C, W) {
   const out = periodCharts(md, C, W);
-  if (md.per.kind !== "week") { const ts = titheSummary(md.per, md.fund === "all" ? myScope() : [md.fund]);
+  if (md.per.kind !== "week") { const ts = titheSummary(md.per, md.fund === "all" ? fundIds() : [md.fund]);
     out.push({ id: "tithes", title: "Tithes per month", svg: chartBalanceBars(ts.rows.map((r) => ({ label: r.label, short: r.label.slice(0, 3), v: r.tithe })), { ...C, bal: C.in }, W) }); }
   return out;
 }
@@ -1809,7 +1816,7 @@ function viewTithes(head) {
 }
 function exportTithesXlsx(per) {
   if (!window.XLSX) return toast("Excel could not load. Check your internet.");
-  const f = ui.anFund && ui.anFund !== "all" && visibleFunds().includes(ui.anFund) ? [ui.anFund] : myScope();
+  const f = ui.anFund && ui.anFund !== "all" && visibleFunds().includes(ui.anFund) ? [ui.anFund] : ui.anFund === "all" && canConsolidated() ? fundIds() : myScope();
   const ts = titheSummary(per, f), sr = savRate();
   const A = [[state.settings.churchName || "Church"], [`Tithes and Tithe of Tithes · ${per.label}`], [], ["", "Tithes", `Tithe of Tithes (${totRate()}%)`, ...(sr ? [`Savings (${sr}%)`] : []), "Tithers"]];
   ts.rows.forEach((r) => A.push([r.label, fromCents(r.tithe), fromCents(r.tot), ...(sr ? [fromCents(r.sav)] : []), r.n]));
@@ -1887,9 +1894,9 @@ function periodPicker(p) {
 function viewAnalysis(mode = "reports") {
   const title = mode === "visual" ? "Visualization" : "Reports";
   if (!canView(mode)) return `<section><h1>${title}</h1><div class="small muted">Ask the admin for access.</div></section>`;
-  const kinds = mode === "reports" && !canPage("reports") ? PERIOD_KINDS.filter(([k]) => k === "week") : PERIOD_KINDS;
+  const kinds = mode === "reports" && !canPage("reports") && !totHolder() ? PERIOD_KINDS.filter(([k]) => k === "week") : PERIOD_KINDS;
   if (!kinds.some(([k]) => k === ui.anKind)) ui.anKind = kinds.length === 1 ? "week" : ui.anKind;
-  const fundOpts = seeAllFunds() ? ["all", ...fundIds()] : visibleFunds();
+  const fundOpts = reportFundOpts();
   const fund = fundOpts.includes(ui.anFund) ? ui.anFund : fundOpts[0]; ui.anFund = fund;
   const ids = reportIds().filter((id) => fund === "all" || (docFor(fund, id) && !docFor(fund, id)._draft));
   if (!ids.length) return `<section><h1>${title}</h1><div class="small muted">No ${fund === "all" ? "" : esc(fundName(fund)) + " "}reports yet.</div></section>`;
@@ -1906,7 +1913,7 @@ function viewAnalysis(mode = "reports") {
     <div class="row">${mode === "visual" ? `<button class="btn primary" data-an-dl="charts">Download all charts (JPEG)</button>` : `<button class="btn primary" data-an-dl="xlsx">Excel</button><button class="btn" data-an-dl="jpg">Image (JPEG)</button><button class="btn" data-action="tithes-xlsx">Tithes Excel</button>`}</div>
   </section>`;
   if (!md) return head + `<section class="panel small muted">No reports for ${esc(fundName(fund))} in ${esc(per.label)}.</section>`;
-  const tFunds = fund === "all" ? myScope() : [fund], ts = titheSummary(per, tFunds), T = ts.total, sr = savRate();
+  const tFunds = fund === "all" ? fundIds() : [fund], ts = titheSummary(per, tFunds), T = ts.total, sr = savRate();
   const cw = Math.round(Math.min(640, Math.max(300, ((document.getElementById("main") || {}).clientWidth || 640) - 48)));
   if (mode === "visual") {
     const charts = visualCharts(md, VIZ_CSS, cw);
@@ -2455,7 +2462,9 @@ function viewSettings() {
   <section class="panel"><h3>Tithe of Tithes</h3>
     <div class="grid2"><div class="field"><label class="small" for="setTot">Tithe of Tithes (% of tithes)</label><input id="setTot" inputmode="decimal" data-set="totRate" value="${esc(String(state.settings.totRate ?? 10))}" ${isAdmin() ? "" : "disabled"}></div>
       <div class="field"><label class="small" for="setSav">Savings (% of tithes, 0 to hide)</label><input id="setSav" inputmode="decimal" data-set="savingsRate" value="${esc(String(state.settings.savingsRate ?? 7))}" ${isAdmin() ? "" : "disabled"}></div></div>
-    <div class="small muted">Used in Analysis → Tithes.</div>
+    <div class="field"><span class="small">Paid from (up to two)</span>
+      <div class="row">${fundIds().map((f) => `<label class="small row" style="gap:6px"><input type="checkbox" style="width:20px;height:20px;min-height:0;margin:0" data-tot-fund="${f}" ${totFunds().includes(f) ? "checked" : ""} ${isAdmin() ? "" : "disabled"}> ${esc(fundName(f))}</label>`).join("")}</div>
+      <div class="small muted">The holder of a ticked fund can open the all-funds (consolidated) reports to work out the Tithe of Tithes.</div></div>
   </section>
   <section class="panel"><h3>“Others” choices</h3>
     <div class="small muted">Picked in the “What for?” box when giving goes to Others.</div>
@@ -2553,8 +2562,8 @@ document.addEventListener("click", (e) => {
   if (d.gvMonthly != null) { ui.gvMonthly = d.gvMonthly === "1"; return render(); }
   if (d.pk) { const [p, k] = d.pk.split(":"); ui[p + "Kind"] = k; ui[p + "Key"] = periodKeyFor(k, (ui[p + "Ym"] || (reportIds().pop() || todayISO()).slice(0, 7))); return render(); }
   if (d.chartType) { const [id, v] = d.chartType.split(":"); setChartPref(id, v); return render(); }
-  if (d.chartDl) { if (!canPage("download")) return; const k = ui.anKind || "year", f = (seeAllFunds() ? ["all", ...fundIds()] : visibleFunds()).includes(ui.anFund) ? ui.anFund : visibleFunds()[0]; return exportCharts(periodOf(k, ui.anKey), f, d.chartDl); }
-  if (d.anDl) { const k = ui.anKind || "year", f = (seeAllFunds() ? ["all", ...fundIds()] : visibleFunds()).includes(ui.anFund) ? ui.anFund : visibleFunds()[0];
+  if (d.chartDl) { if (!canPage("download")) return; const k = ui.anKind || "year", f = reportFundOpts().includes(ui.anFund) ? ui.anFund : reportFundOpts()[0]; return exportCharts(periodOf(k, ui.anKey), f, d.chartDl); }
+  if (d.anDl) { const k = ui.anKind || "year", f = reportFundOpts().includes(ui.anFund) ? ui.anFund : reportFundOpts()[0];
     if (k === "week") { const w = reportFor(f, ui.anKey); return d.anDl === "jpg" ? exportImage(w) : exportXlsx(w); }
     const per = periodOf(k, ui.anKey); return d.anDl === "charts" ? exportCharts(per, f) : d.anDl === "jpg" ? exportPeriodImage(per, f) : exportPeriodXlsx(per, f); }
   if (d.delTr) return removeRow("transfers", d.delTr);
@@ -2680,6 +2689,13 @@ document.addEventListener("input", (e) => {
 });
 document.addEventListener("change", (e) => {
   const el = e.target, d = el.dataset;
+  if ("totFund" in d) {
+    if (!isAdmin()) return;
+    let list = totFunds().filter((f) => f !== d.totFund); if (el.checked) list.push(d.totFund);
+    if (list.length > 2) { el.checked = false; return toast("Pick up to two funds."); }
+    if (!list.length) { el.checked = true; return toast("Keep at least one fund ticked."); }
+    state.settings.totFunds = list; Store.saveSettings(); return toast(`Tithe of Tithes paid from ${list.map(fundName).join(" and ")}.`);
+  }
   if ("sel" in d) { el.checked ? ui.selected.add(d.sel) : ui.selected.delete(d.sel); return renderMergeBar(); }
   if (el.id === "otherSunday" && el.value) { const id = sundayOf(el.value); weekFor(id); return go("report", { weekId: id, tab: "in" }); }
   if (el.id === "restoreFile" && el.files[0]) { if (!isAdmin()) return toast("Only an admin can do this."); return restore(el.files[0]); }
