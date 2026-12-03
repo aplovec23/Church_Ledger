@@ -1452,7 +1452,11 @@ function monthRows(md) {
   }
   return R;
 }
-function monthSigners(fund) { const c = fundCfg(fund === "all" ? "cash" : fund); return [["Prepared", c.counted || ""], ["Verified", c.verified || ""], ["Noted", c.noted || state.settings.pastor || ""]]; }
+/** Names typed on the Reports page for one period and fund (Prepared by, Verified by), saved in settings.periodSigners. */
+const perSigKey = (fund, per) => `${fund}|${per.kind}|${per.key}`;
+const perSigs = (fund, per) => (per && (state.settings.periodSigners || {})[perSigKey(fund, per)]) || {};
+function monthSigners(fund, per) { const c = fundCfg(fund === "all" ? "cash" : fund), t = perSigs(fund, per);
+  return [["Prepared", t.prepared || c.counted || ""], ["Verified", t.verified || c.verified || ""], ["Noted", c.noted || state.settings.pastor || ""]]; }
 /** Rows of the breakdown table: per Sunday for a month, per month for longer periods. */
 function periodTable(md) {
   if (md.per.kind === "week") return (md.fund === "all" ? fundIds() : [md.fund]).map((f) => { const d = docFor(f, md.per.key), t = d ? weekTotals(d) : null, b = t ? t.begin : fundBegin(f, md.per.key);
@@ -1486,7 +1490,7 @@ function exportPeriodXlsx(per, fund) {
   tbl.forEach((r) => A.push([r.label, ...IN_COLS.map(([k]) => fromCents(r.col[k] || 0)), fromCents(r.in), fromCents(r.out), r.end == null ? null : fromCents(r.end)]));
   A.push(["Total", ...IN_COLS.map(([k]) => fromCents(md.s.col[k] || 0)), fromCents(md.s.receipts), fromCents(md.s.disb), null]);
   A.push([]);
-  const sg = monthSigners(fund);
+  const sg = monthSigners(fund, per);
   A.push(sg.map(([l]) => l + ":")); A.push(sg.map(([, v]) => v || "____________________"));
   const ws = XLSX.utils.aoa_to_sheet(A); for (const k in ws) if (k[0] !== "!" && ws[k].t === "n") ws[k].z = NUMF;
   ws["!cols"] = [{ wch: 40 }, ...head.slice(1).map(() => ({ wch: 15 }))];
@@ -1728,7 +1732,7 @@ async function monthImage(md, withCharts = false) {
   charts.forEach(({ title }, i) => { const im = imgs[i]; if (!im) return; y += 20; text(title.toUpperCase(), P, y + 30, `700 22px ${sans}`, muted); y += 50; const h = (im.height / im.width) * IW; g.drawImage(im, P, y, IW, h); y += h + 20; });
   y += 40;
   const sw = (IW - 40) / 3;
-  monthSigners(fund).forEach(([l, v], i) => { const x = P + i * (sw + 20); g.fillStyle = ink; g.fillRect(x, y + 70, sw, 2);
+  monthSigners(fund, md.per).forEach(([l, v], i) => { const x = P + i * (sw + 20); g.fillStyle = ink; g.fillRect(x, y + 70, sw, 2);
     text(v || "", x + sw / 2, y + 60, `600 22px ${sans}`, ink, "center", sw); text(l, x + sw / 2, y + 100, `400 18px ${sans}`, muted, "center", sw); });
   return new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.92));
 }
@@ -1940,6 +1944,7 @@ function viewAnalysis(mode = "reports") {
   const stmt = monthRows(md).filter(([l]) => l !== "TITHE OF TITHES" && !/^Tithes received|^Tithe of Tithes \(|^Savings \(/.test(l));
   return head + cards + `<section class="an-tiles">${tiles.map(([l, v, sub]) => `<div class="an-tile"><div class="small muted">${l}</div><div class="an-v">${v}</div><div class="small muted">${sub}</div></div>`).join("")}</section>
   <section class="panel"><h3>Statement</h3><table class="st an-stmt">${stmt.map(([l, v, k]) => k === "sec" ? `<tr class="sec"><td colspan="2">${esc(l)}</td></tr>` : `<tr class="${k}"><td>${esc(l)}</td><td class="a">${money(v, k === "grand")}</td></tr>`).join("")}</table></section>
+  ${periodSignersPanel(fund, per)}
   <section class="panel"><h3>${kind === "week" ? "Per fund" : kind === "month" ? "Per Sunday" : "Per month"}</h3><div class="scroll"><table class="st small"><tr><th></th><th class="a">Cash In</th><th class="a">Cash Out</th><th class="a">${fund === "all" ? "Total funds" : "Balance"}</th></tr>
     ${tbl.map((r) => `<tr><td>${esc(r.label)}</td><td class="a">${money(r.in, false)}</td><td class="a">${money(r.out, false)}</td><td class="a">${r.end == null ? "–" : money(r.end, false)}</td></tr>`).join("")}
     <tr><td><b>Total</b></td><td class="a"><b>${money(s.receipts, false)}</b></td><td class="a"><b>${money(s.disb, false)}</b></td><td class="a"><b>${money(s.end, false)}</b></td></tr></table></div></section>
@@ -1951,6 +1956,15 @@ function viewAnalysis(mode = "reports") {
       ${ts.rows.map((r) => `<tr><td>${esc(r.label)}</td><td class="a">${money(r.tithe, false)}</td><td class="a">${money(r.tot, false)}</td>${sr ? `<td class="a">${money(r.sav, false)}</td>` : ""}</tr>`).join("")}
       ${ts.rows.length > 1 ? `<tr><td><b>Total</b></td><td class="a"><b>${money(T.tithe, false)}</b></td><td class="a"><b>${money(T.tot, false)}</b></td>${sr ? `<td class="a"><b>${money(T.sav, false)}</b></td>` : ""}</tr>` : ""}</table></div>
     <div class="small muted">GCash and online tithes count in the month they were received. Rates are in Settings.</div></section>`;
+}
+/** Prepared by / Verified by for this period's statement: typed here, printed on the Excel and image downloads. */
+function periodSignersPanel(fund, per) {
+  const t = perSigs(fund, per), c = fundCfg(fund === "all" ? "cash" : fund), dis = canEditAny() ? "" : "disabled", k = esc(perSigKey(fund, per));
+  const kw = { month: "monthly", quarter: "quarterly", half: "midyear", year: "annual" }[per.kind] || "";
+  return `<section class="panel"><h3>Signatures</h3>
+    <div class="grid2"><div class="field"><label class="small" for="psPrep">Prepared by</label><input id="psPrep" data-psig="prepared" data-psk="${k}" value="${esc(t.prepared || "")}" placeholder="${esc(c.counted || myName() || "Your name")}" ${dis}></div>
+      <div class="field"><label class="small" for="psVer">Verified by</label><input id="psVer" data-psig="verified" data-psk="${k}" value="${esc(t.verified || "")}" placeholder="${esc(c.verified || "Name")}" ${dis}></div></div>
+    <div class="small muted">Printed on the ${kw} Excel and image for ${esc(per.label)}${fund === "all" ? "" : ` · ${esc(fundName(fund))}`}. Left blank, the fund's names from Settings are used.</div></section>`;
 }
 // Hover / tap tooltip for chart marks
 (function () {
@@ -2681,6 +2695,13 @@ document.addEventListener("input", (e) => {
   if ("gq" in d) { ui.giverQuery = el.value; const pos = el.selectionStart; render(); const n = $("#gq"); n.focus(); n.setSelectionRange(pos, pos); return; }
   if ("fund" in d && "fk" in d) {
     state.settings.funds = state.settings.funds || {}; state.settings.funds[d.fund] = { ...fundCfg(d.fund), [d.fk]: el.value };
+    clearTimeout(Store.timers._s); Store.timers._s = setTimeout(() => { delete Store.timers._s; Store.saveSettings(); }, 600); return;
+  }
+  if ("psig" in d) {
+    if (!canEditAny()) return;
+    const all = { ...(state.settings.periodSigners || {}) }, cur = { ...(all[d.psk] || {}), [d.psig]: el.value.trim() };
+    if (!cur.prepared && !cur.verified) delete all[d.psk]; else all[d.psk] = cur;
+    state.settings.periodSigners = all;
     clearTimeout(Store.timers._s); Store.timers._s = setTimeout(() => { delete Store.timers._s; Store.saveSettings(); }, 600); return;
   }
   if ("set" in d) {

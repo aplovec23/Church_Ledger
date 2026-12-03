@@ -37,9 +37,9 @@ service cloud.firestore {
     }
     match /settings/{id} {
       allow read: if isMember();
-      // admins change anything; fund people may only update Google Drive bookkeeping
+      // admins change anything; fund people may only update Google Drive bookkeeping and the Prepared/Verified names on period reports
       allow write: if isAdmin() || (isEditor() && resource != null && request.resource.data.diff(resource.data).affectedKeys()
-        .hasOnly(['driveAllFileId', 'driveAllAt', 'driveWeeklyFolder', 'driveWeeklyParent', 'driveAppFileId', 'driveBackupFileId', 'driveAppAt']));
+        .hasOnly(['driveAllFileId', 'driveAllAt', 'driveWeeklyFolder', 'driveWeeklyParent', 'driveAppFileId', 'driveBackupFileId', 'driveAppAt', 'periodSigners']));
     }
     match /givers/{id} {
       allow read: if isMember();
