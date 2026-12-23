@@ -53,7 +53,6 @@ The app runs on Firebase when `web/firebase-config.js` contains a config:
 - **Hosting** serves the `web/` folder at `https://<project>.web.app` (installable on phones).
 - **Google sign-in**: only the owner (set in `firestore.rules`) and the emails listed in **Settings → Account & members** can open the ledger.
 - **Firestore** stores settings, givers and weekly reports (same layout as before), with offline caching.
-- **Google Drive**: signing in also asks for Drive access limited to files this app creates, so the Drive upload buttons work directly.
 
 ### One-time setup (Firebase console)
 
