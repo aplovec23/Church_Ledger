@@ -173,7 +173,7 @@ main > *, .sheet-box > *, .statement > * { min-width: 0; }
 .gs .gs-n { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .gs table { margin: 4px 0 10px; }
 .gs-month td:first-child { min-width: 140px; }
-.no-dl [data-action=xlsx], .no-dl [data-action=xlsx-range], .no-dl [data-action=givers-dl], .no-dl [data-an-dl], .no-dl [data-chart-dl], .no-dl [data-action=tithes-xlsx], .no-dl [data-action=giving-xlsx], .no-dl [data-action=drive-week] { display: none !important; }
+.no-dl [data-action=xlsx], .no-dl [data-action=xlsx-range], .no-dl [data-action=givers-dl], .no-dl [data-an-dl], .no-dl [data-chart-dl], .no-dl [data-action=tithes-xlsx], .no-dl [data-action=giving-xlsx] { display: none !important; }
 .page-ticks { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px 12px; padding: 4px 0 8px; }
 .sig-pad { width: 100%; height: auto; aspect-ratio: 600 / 220; border: 1px dashed var(--line); border-radius: 10px; background: #fff; touch-action: none; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .esig { filter: invert(1); } }
@@ -463,7 +463,6 @@ const DEFAULT_SETTINGS = {
   accounts: DEFAULT_ACCOUNTS,
   otherFunds: ["Building Fund", "Missions", "Love Gift", "Thanksgiving", "Pledge"],
   treasurer: "", counter: "", pastor: "",
-  driveFolder: "", driveAuto: true,
   funds: {
     cash: { name: "Cash", holder: "", counted: "", verified: "", noted: "" },
     online: { name: "Online", holder: "", counted: "", verified: "", noted: "" },
@@ -597,15 +596,10 @@ const ui = { view: "home", weekId: null, tab: "in", giverQuery: "", selected: ne
 
 // ---------- Firebase (used when web/firebase-config.js provides a config) ----------
 const FB_VER = "10.12.2";
-const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
 const Fb = {
-  on: false, auth: null, db: null, user: null, token: null,
+  on: false, auth: null, db: null, user: null,
   loadScript(src) { return new Promise((ok, bad) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => bad(new Error("load " + src)); document.head.appendChild(s); }); },
-  provider() { const p = new firebase.auth.GoogleAuthProvider(); p.addScope(DRIVE_SCOPE); p.setCustomParameters({ prompt: "select_account" }); return p; },
-  keepToken(res) {
-    const t = res && res.credential && res.credential.accessToken;
-    if (t) { this.token = { t, exp: Date.now() + 50 * 60e3 }; try { sessionStorage.setItem("fb-drive-token", JSON.stringify(this.token)); } catch {} }
-  },
+  provider() { const p = new firebase.auth.GoogleAuthProvider(); p.setCustomParameters({ prompt: "select_account" }); return p; },
   screen(html) { $("#nav").hidden = true; $("#main").innerHTML = `<section class="panel" style="max-width:460px;margin:40px auto;text-align:center;justify-items:center">${html}</section>`; },
   /** Loads Firebase, waits for a signed-in member, and returns the Firestore database (or null to fall back). */
   async start(cfg) {
@@ -618,8 +612,7 @@ const Fb = {
     this.auth = firebase.auth(); this.db = firebase.firestore(); this.on = true;
     if (cfg.emulator) { this.auth.useEmulator(cfg.emulator.auth); const [h, p] = cfg.emulator.firestore.split(":"); this.db.useEmulator(h, +p); }
     else { try { this.db.enablePersistence({ synchronizeTabs: true }).catch(() => {}); } catch {} }
-    try { const t = JSON.parse(sessionStorage.getItem("fb-drive-token") || "null"); if (t && t.exp > Date.now()) this.token = t; } catch {}
-    try { this.keepToken(await this.auth.getRedirectResult()); } catch {}
+    try { await this.auth.getRedirectResult(); } catch {}
     for (;;) {
       this.user = await new Promise((ok) => { const off = this.auth.onAuthStateChanged((u) => { off(); ok(u); }); });
       if (!this.user) { await this.signInScreen(); continue; }
@@ -638,7 +631,7 @@ const Fb = {
         <h2>Church Weekly Ledger</h2><div class="small muted">Sign in with the Google account your church added to this app.</div>
         <button class="btn primary" id="fbSignIn">Sign in with Google</button><div class="small" id="fbMsg" style="color:var(--out)">${esc(msg)}</div>`);
       $("#fbSignIn").onclick = async () => {
-        try { this.keepToken(await this.auth.signInWithPopup(this.provider())); done(); }
+        try { await this.auth.signInWithPopup(this.provider()); done(); }
         catch (e) {
           if (e && /popup-blocked|operation-not-supported|web-storage/.test(e.code || "")) { await this.auth.signInWithRedirect(this.provider()); return; }
           if (e && /popup-closed|cancelled-popup/.test(e.code || "")) return;
@@ -657,42 +650,6 @@ const Fb = {
     });
   },
   async signOut() { try { sessionStorage.removeItem("fb-drive-token"); } catch {} await this.auth.signOut(); location.reload(); },
-  /** Gets a Google Drive access token; may open the Google sign-in popup, so call it straight from a tap. */
-  async driveToken() {
-    if (this.token && this.token.exp > Date.now()) return this.token.t;
-    try { this.keepToken(await this.user.reauthenticateWithPopup(this.provider())); }
-    catch (e) { throw { code: "drive_signin", message: (e && e.message) || "" }; }
-    if (!this.token) throw { code: "drive_signin", message: "" };
-    return this.token.t;
-  },
-  /** Same shape as the Claude connector, so the upload code works unchanged. */
-  driveAdapter() {
-    const api = async (url, opts) => {
-      const r = await fetch(url, { ...opts, headers: { ...(opts.headers || {}), Authorization: "Bearer " + (await this.driveToken()) } });
-      if (r.status === 401) { this.token = null; throw { code: "drive_signin", message: "Google sign-in expired" }; }
-      if (r.status === 404) throw { code: "tool_error", message: "The Drive folder was not found, or this account cannot add files to it." };
-      if (!r.ok) throw { code: r.status >= 500 ? "server_unavailable" : "tool_error", message: (await r.text()).slice(0, 200) };
-      return r.status === 204 ? {} : r.json();
-    };
-    return {
-      callTool: async (server, tool, input) => {
-        if (tool === "trash_file") { await api(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(input.fileId)}?supportsAllDrives=true`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ trashed: true }) }); return { payload: {} }; }
-        if (tool !== "create_file") throw { code: "bad_request", message: tool };
-        const meta = { name: input.title, parents: input.parentId ? [input.parentId] : undefined };
-        let f;
-        if (input.contentMimeType === "application/vnd.google-apps.folder") {
-          f = await api("https://www.googleapis.com/drive/v3/files?supportsAllDrives=true&fields=id,webViewLink", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...meta, mimeType: input.contentMimeType }) });
-        } else {
-          const body = input.base64Content != null ? Uint8Array.from(atob(input.base64Content), (c) => c.charCodeAt(0)) : input.textContent;
-          const form = new FormData();
-          form.append("metadata", new Blob([JSON.stringify(meta)], { type: "application/json" }));
-          form.append("file", new Blob([body], { type: input.contentMimeType }));
-          f = await api("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,webViewLink", { method: "POST", body: form });
-        }
-        return { payload: { id: f.id, viewUrl: f.webViewLink } };
-      },
-    };
-  },
   // Members and their funds (only the owner can change these; see firestore.rules)
   access: { emails: [], roles: {}, names: {} }, perms: ["admin"],
   async loadAccess() {
@@ -1145,7 +1102,7 @@ function viewHome() {
     const x = one ? reportFor(one, id) : consolidated(id, scope), xt = weekTotals(x), xs = weekStatus(x);
     return `<button class="week-item" data-open-week="${id}">
       <div><div class="wk-date">${esc(fmtDate(id, { weekday: "short", month: "short", day: "numeric", year: "numeric" }))}</div>
-        <div class="row" style="gap:6px"><span class="pill ${xs.key}">${xs.text}</span>${x.driveFileId ? `<span class="pill done">In Drive</span>` : ""}</div></div>
+        <div class="row" style="gap:6px"><span class="pill ${xs.key}">${xs.text}</span></div></div>
       <div class="amt"><div style="color:var(--in)">In ${money(xt.receipts)}</div><div style="color:var(--out)">Out ${money(xt.disb)}</div></div>
     </button>`;
   }).join("");
@@ -2138,7 +2095,6 @@ function viewReport() {
       <button class="btn" data-week-nav="${ids[i - 1] || ""}" ${i > 0 ? "" : "disabled"} aria-label="Previous Sunday">‹</button>
       <button class="btn" data-week-nav="${ids[i + 1] || ""}" ${i < ids.length - 1 ? "" : "disabled"} aria-label="Next Sunday">›</button>
       <button class="btn primary" data-action="xlsx">Download</button>
-      ${ui.hasDrive ? `<button class="btn small" data-action="drive-week">${w.driveFileId ? (w.driveHash === weekHash(w) ? "✓ In Drive" : "Update Drive") : "To Drive"}</button>` : ""}
     </div>
   </section>
   <div>
@@ -2157,7 +2113,7 @@ function viewReport() {
 function saveBar(w, locked) {
   if (locked) return "";
   const done = markedComplete(w);
-  return `<div class="row save-bar"><span class="small muted">${done ? "✓ Report complete. Submit it on Sign-off when ready." : "Entries also save as you type."}</span><span class="spacer"></span><button class="btn primary" data-action="save-week">Save</button></div>`;
+  return `<div class="row save-bar"><span class="small muted">${done ? "✓ Report complete. Save locks it." : "Entries save as you type. Save locks the report."}</span><span class="spacer"></span><button class="btn primary" data-action="save-week">Save</button></div>`;
 }
 const letters = (from, n) => Array.from({ length: n }, (_, i) => `<th>${String.fromCharCode(65 + from + i)}</th>`).join("") + "<th></th>";
 
@@ -2373,7 +2329,7 @@ function sheetSummary(w, locked) {
     ${reviewBlock(w)}
   </div>
   ${w.status !== "submitted" && !locked && w.completeAt && !markedComplete(w) ? `<div class="panel small"><b>No longer complete.</b> Left to do:<ul>${reportDone(w).left.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}
-  <div class="row">${w.status === "submitted" ? (canEditFund(w.fund) ? `<button class="btn" data-action="reopen">Reopen to edit</button>` : "") : locked ? "" : `<button class="btn" data-action="save-week">Save</button><button class="btn primary" data-action="submit">Submit report</button>`}
+  <div class="row">${w.status === "submitted" ? (canEditFund(w.fund) ? `<button class="btn" data-action="reopen">Reopen to edit</button>` : "") : locked ? "" : `<button class="btn primary" data-action="submit">Submit report</button>`}
     <span class="spacer"></span>${locked ? "" : `<button class="btn danger small" data-action="del-week">Delete this report</button>`}</div>`}`;
 }
 
@@ -2633,15 +2589,6 @@ function viewSettings() {
     <div class="chips">${(s.otherFunds || []).map((x, i) => `<span class="chip">${esc(x)}${isAdmin() ? `<button class="chip-x" data-del-other="${i}" aria-label="Remove ${esc(x)}">×</button>` : ""}</span>`).join("") || `<span class="small muted">None yet.</span>`}</div>
     ${isAdmin() ? `<div class="row"><input id="newOther" class="btn" style="flex:1 1 160px;min-width:0;text-align:left" placeholder="e.g. Youth Camp" autocomplete="off"><button class="btn" data-action="add-other">+ Add More</button></div>` : ""}
   </section>
-  <section class="panel"><h3>Google Drive</h3>
-    ${ui.hasDrive ? `<div class="small muted">Statements are saved as Excel files: the full-year workbook in this folder, and each week in a “Weekly Statements” folder inside it. ${Fb.on ? "Uses the Google account you signed in with." : "Uses the Google Drive connected to your Claude account."}</div>
-    <div class="field"><label class="small" for="setDrive">Drive folder link</label><input id="setDrive" data-set="driveFolder" value="${esc(s.driveFolder || "")}" placeholder="https://drive.google.com/drive/folders/…" ${ad}></div>
-    <label class="row small" for="setAuto"><input type="checkbox" id="setAuto" data-set-check="driveAuto" ${s.driveAuto ? "checked" : ""} ${ad}> Upload automatically when a report is submitted</label>
-    <div class="row"><button class="btn" data-action="drive-all">Upload all statements now</button><span class="small muted" id="driveStatus">${esc(ui.driveStatus || "")}</span></div>
-    <div class="row"><button class="btn" data-action="drive-app">Save app copy + data to Drive</button></div>
-    <div class="small muted">${s.driveAllAt ? `Last full upload: ${esc(new Date(s.driveAllAt).toLocaleString())}. ` : ""}${Object.values(state.weeks).filter((w) => w.driveFileId).length} weekly statement(s) in Drive.</div>`
-    : `<div class="small muted">Open this app inside Claude, with Google Drive connected in claude.ai Settings → Connectors, to save statements straight to your Drive. Here you can still use Download Excel.</div>`}
-  </section>
   ${Fb.on ? `<section class="panel"><h3>Account & members</h3>
     <div class="row small"><span>Signed in as <b>${esc(Fb.user.email)}</b></span><span class="spacer"></span><button class="btn small" data-action="sign-out">Sign out</button></div>
     <div class="small muted">You: ${esc(permsLabel(myPerms()))}</div>
@@ -2778,10 +2725,13 @@ function action(a) {
       mutateWeek((w) => w.cashOut.push(r)); document.getElementById("am_" + r.id)?.focus(); return;
     }
     case "save-week": {
+      // Save writes the entries now and locks the report, like Submit; with items left to fix it asks first
       const r = checkComplete(w); if (!r) return toast("This report cannot be changed.");
       if (w._draft && !r.has) return toast("Nothing to save yet.");
+      const lock = () => { mutateWeek((x) => { x.status = "submitted"; x.submittedAt = Date.now(); }); toast("Saved and locked 🔒 Tap Edit to change it."); };
+      if (r.ok) return lock();
       render();
-      return r.ok ? toast("Saved · Report complete ✓") : toast(`Saved. Not complete yet: ${r.left[0]}${r.left.length > 1 ? ` (+${r.left.length - 1} more)` : ""}`);
+      return confirmDialog("Lock this report?", `Your entries are saved. ${r.left.length === 1 ? "1 thing is" : `${r.left.length} things are`} left to fix:<ul>${r.left.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>Lock it anyway, or keep it open to finish.`, "Lock anyway", lock);
     }
     case "xlsx": case "xlsx-range": {
       const id = a === "xlsx" ? w && w.id : ui.view === "report" ? ui.weekId : null;
@@ -2794,7 +2744,7 @@ function action(a) {
     case "toggle-all": ui.showAll = !ui.showAll; return render();
     case "submit": {
       const checks = weekChecks(w);
-      return confirmDialog("Submit this report?", checks.length ? `There ${checks.length === 1 ? "is 1 item" : `are ${checks.length} items`} to review:<ul>${checks.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>You can still submit, and reopen later if needed.` : "All checks passed. Submitting locks the report from further edits.", "Submit report", () => { mutateWeek((w) => { w.status = "submitted"; w.submittedAt = Date.now(); }); if (ui.hasDrive && state.settings.driveAuto && driveFolderId()) saveWeekToDrive(state.weeks[ui.weekId]); });
+      return confirmDialog("Submit this report?", checks.length ? `There ${checks.length === 1 ? "is 1 item" : `are ${checks.length} items`} to review:<ul>${checks.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>You can still submit, and reopen later if needed.` : "All checks passed. Submitting locks the report from further edits.", "Submit report", () => { mutateWeek((w) => { w.status = "submitted"; w.submittedAt = Date.now(); }); });
     }
     case "reopen": return mutateWeek((w) => { w.status = "open"; w.submittedAt = null; });
     case "del-week": return confirmDialog("Delete this report?", `All Cash In and Cash Out entries for Sunday, ${esc(fmtDate(w.id))} will be removed. This cannot be undone.`, "Delete report", () => { Store.deleteWeek(w.id); ui.weekId = null; go("home"); }, true);
@@ -2803,9 +2753,6 @@ function action(a) {
     case "export-givers": return exportGivers();
     case "givers-dl": return giversDialog();
     case "export-all": return rangeDialog(null);
-    case "drive-week": return saveWeekToDrive(w);
-    case "drive-all": return syncAllToDrive();
-    case "drive-app": return saveAppCopyToDrive();
     case "sign-out": return Fb.signOut();
     case "person-add": return personDialog(null);
     case "add-fund": return addFund();
@@ -3461,98 +3408,6 @@ function exportAllXlsx() {
   saveFile(`${fileBase()}-Statements-of-Accounts-${todayISO()}.xlsx`, xlsxBlob(wb));
 }
 
-// ---------- Google Drive (through the viewer's Claude connector) ----------
-const DRIVE = "Google Drive";
-const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-let mcpNs; // undefined = not checked yet, null = unavailable
-async function getMcp() {
-  if (mcpNs !== undefined) return mcpNs;
-  mcpNs = null;
-  if (Fb.on) return (mcpNs = Fb.driveAdapter());
-  if (window.claude && typeof window.claude.use === "function") { try { mcpNs = await window.claude.use("mcp"); } catch { mcpNs = null; } }
-  return mcpNs;
-}
-const driveFolderId = () => { const v = String(state.settings.driveFolder || "").trim(); const m = /folders\/([\w-]+)/.exec(v) || /[?&]id=([\w-]+)/.exec(v); return m ? m[1] : /^[\w-]{10,}$/.test(v) ? v : ""; };
-function driveErrorText(e) {
-  switch (e && e.code) {
-    case "drive_signin": return "Google Drive needs you to sign in again. Tap the button again and allow Google Drive.";
-    case "needs_reauth": return "Google Drive needs to be reconnected. Go to claude.ai Settings → Connectors and reconnect it.";
-    case "server_not_connected": return "Google Drive is not connected. Add it in claude.ai Settings → Connectors.";
-    case "selection_required": return "Choose which Google Drive connection to use when Claude asks, then try again.";
-    case "approval_required": case "not_in_manifest": case "consent_required": return "Allow this app to use Google Drive when Claude asks, then try again.";
-    case "blocked_by_policy": return "Your organization blocks this Google Drive action.";
-    case "tool_error": return "Google Drive refused the upload: " + String(e.message || "").slice(0, 160);
-    case "server_unavailable": case "upstream_error": return "Google Drive did not answer. The file may or may not have uploaded; check the folder before trying again.";
-    default: return "Uploading to Google Drive is not available here. Use Download Excel instead.";
-  }
-}
-async function blobB64(blob) {
-  const buf = new Uint8Array(await blob.arrayBuffer()); let s = "";
-  for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
-  return btoa(s);
-}
-async function driveCreate(mcp, input) {
-  const res = await mcp.callTool(DRIVE, "create_file", input, { cache: false });
-  const p = res && res.payload; const id = p && typeof p === "object" ? p.id : null;
-  if (!id) throw { code: "tool_error", message: "No file id came back." };
-  return { id, url: p.viewUrl || null };
-}
-async function driveReplace(mcp, title, blob, parentId, oldId) {
-  const f = await driveCreate(mcp, { title, base64Content: await blobB64(blob), contentMimeType: XLSX_MIME, disableConversionToGoogleType: true, parentId });
-  if (oldId && oldId !== f.id) { try { await mcp.callTool(DRIVE, "trash_file", { fileId: oldId }, { cache: false }); } catch {} }
-  return f;
-}
-async function ensureWeeklyFolder(mcp) {
-  if (state.settings.driveWeeklyFolder && state.settings.driveWeeklyParent === driveFolderId()) return state.settings.driveWeeklyFolder;
-  const f = await driveCreate(mcp, { title: "Weekly Statements", contentMimeType: "application/vnd.google-apps.folder", parentId: driveFolderId() });
-  state.settings.driveWeeklyFolder = f.id; state.settings.driveWeeklyParent = driveFolderId(); Store.saveSettings();
-  return f.id;
-}
-const weekHash = (w) => { const c = { ...w }; ["driveFileId", "driveAt", "driveHash", "updatedAt"].forEach((k) => delete c[k]); const s = JSON.stringify(c); let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return String(h); };
-const weekFileName = (w) => `${fundName(w.fund)} Statement ${w.id} (${fmtDate(w.id)}).xlsx`;
-function weekBlob(w) { const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, buildStatementSheet(w), sheetTabName(w.id, new Set())); return xlsxBlob(wb); }
-function allBlob() {
-  const ids = allWeekIds().filter((id) => { const w = consolidated(id), t = weekTotals(w); return w._docs.some((d) => d.status === "submitted") || t.receipts || t.disb; });
-  const wb = XLSX.utils.book_new(); const used = new Set();
-  const head = ["Sunday", "Midweek", ...IN_COLS.map(([, l]) => l), "Total Cash In", "Total Cash Out", "Total Funds", "Status"];
-  const rows = [[state.settings.churchName || "Statements of Accounts per Service"], ["Summary of Statements"], [], head];
-  ids.forEach((id) => { const w = consolidated(id), t = weekTotals(w); rows.push([fmtDate(id), fromCents(t.midTotal), ...IN_COLS.map(([k]) => fromCents(t.sun[k])), fromCents(t.receipts), fromCents(t.disb), fromCents(t.end), weekStatus(w).text]); });
-  const ws0 = XLSX.utils.aoa_to_sheet(rows); for (const k in ws0) if (k[0] !== "!" && ws0[k].t === "n") ws0[k].z = NUMF; ws0["!cols"] = head.map(() => ({ wch: 15 }));
-  XLSX.utils.book_append_sheet(wb, ws0, "Summary");
-  ids.slice().reverse().forEach((id) => XLSX.utils.book_append_sheet(wb, buildStatementSheet(consolidated(id)), sheetTabName(id, used)));
-  return xlsxBlob(wb);
-}
-let driveBusy = false;
-async function driveRun(label, fn) {
-  if (driveBusy) return toast("An upload is already running.");
-  if (!window.XLSX) return toast("The Excel library did not load. Check your internet connection.");
-  if (!driveFolderId()) { go("settings"); return toast("Paste your Google Drive folder link in Settings first."); }
-  if (Fb.on) { try { await Fb.driveToken(); } catch (e) { return toast(driveErrorText(e)); } }
-  const mcp = await getMcp(); if (!mcp) return toast("Uploading to Google Drive works when this app is opened in Claude. Use Download Excel instead.");
-  driveBusy = true; setDriveStatus(label + "…");
-  try { const msg = await fn(mcp); setDriveStatus(""); toast(msg); }
-  catch (e) { setDriveStatus(""); toast(driveErrorText(e)); }
-  finally { driveBusy = false; render(); }
-}
-function setDriveStatus(t) { ui.driveStatus = t; const el = $("#driveStatus"); if (el) el.textContent = t; }
-async function uploadWeekNow(mcp, w) {
-  const folder = await ensureWeeklyFolder(mcp);
-  const f = await driveReplace(mcp, weekFileName(w), weekBlob(w), folder, w.driveFileId);
-  w.driveFileId = f.id; w.driveAt = Date.now(); w.driveHash = weekHash(w); Store.saveWeek(w);
-}
-async function uploadAllNow(mcp) {
-  const f = await driveReplace(mcp, `Statements of Accounts per Service ${new Date().getFullYear()}.xlsx`, allBlob(), driveFolderId(), state.settings.driveAllFileId);
-  state.settings.driveAllFileId = f.id; state.settings.driveAllAt = Date.now(); Store.saveSettings();
-}
-const saveWeekToDrive = (w) => driveRun("Uploading to Google Drive", async (mcp) => { await uploadWeekNow(mcp, w); await uploadAllNow(mcp); return `Saved ${weekFileName(w)} to Google Drive.`; });
-const syncAllToDrive = () => driveRun("Uploading to Google Drive", async (mcp) => {
-  const todo = fundIds().filter(canEditFund).flatMap((f) => sortedWeekIds(f).map((id) => docFor(f, id))).filter((w) => w.status === "submitted" && (!w.driveFileId || w.driveHash !== weekHash(w)));
-  let i = 0;
-  for (const w of todo) { setDriveStatus(`Uploading ${++i} of ${todo.length + 1}…`); await uploadWeekNow(mcp, w); }
-  setDriveStatus(`Uploading ${todo.length + 1} of ${todo.length + 1}…`); await uploadAllNow(mcp);
-  return todo.length ? `Uploaded ${todo.length} weekly statement${todo.length === 1 ? "" : "s"} and the full workbook to Google Drive.` : "Weekly statements were already up to date. Updated the full workbook in Google Drive.";
-});
-
 // ---------- standalone copy of the app with all data built in ----------
 const dataSnapshot = () => ({ settings: state.settings, givers: state.givers, funds: state.funds, exportedAt: new Date().toISOString() });
 async function buildAppCopy() {
@@ -3567,16 +3422,6 @@ async function downloadAppCopy() {
   try { saveFile(appCopyName(), new Blob([await buildAppCopy()], { type: "text/html" })); }
   catch { toast("The app copy is only available from the hosted app."); }
 }
-const saveAppCopyToDrive = () => driveRun("Saving app copy to Google Drive", async (mcp) => {
-  let html; try { html = await buildAppCopy(); } catch { throw { code: "tool_error", message: "Could not prepare the app copy." }; }
-  const folder = driveFolderId(); const S = state.settings;
-  const a = await driveCreate(mcp, { title: appCopyName(), textContent: html, contentMimeType: "text/html", disableConversionToGoogleType: true, parentId: folder });
-  const bk = await driveCreate(mcp, { title: `Church Ledger backup ${todayISO()}.json`, textContent: JSON.stringify(dataSnapshot(), null, 1), contentMimeType: "application/json", disableConversionToGoogleType: true, parentId: folder });
-  for (const old of [S.driveAppFileId, S.driveBackupFileId]) if (old && old !== a.id && old !== bk.id) { try { await mcp.callTool(DRIVE, "trash_file", { fileId: old }, { cache: false }); } catch {} }
-  S.driveAppFileId = a.id; S.driveBackupFileId = bk.id; S.driveAppAt = Date.now(); Store.saveSettings();
-  return "Saved the app copy and a data backup to Google Drive.";
-});
-
 // ---------- import the church's existing statements workbook ----------
 const MONTHS = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
 function dateFromText(txt, fallbackYear) {
@@ -3935,7 +3780,6 @@ function loadSample() {
   await Store.init();
   { const f = myPerms().find((p) => fundIds().includes(p)); if (f) ui.fund = f; else if (!isAdmin()) { ui.tab = "sum"; ui.sumAll = true; }
     if (myRole() === "backup") { ui.view = "report"; ui.tab = "in"; } }
-  getMcp().then((m) => { ui.hasDrive = !!m; if (m) requestRender(); });
   const hash = (location.hash || "").slice(1);
   if (["home", "report", "givers", "settings", "reports", "visual"].includes(hash) && canView(hash)) ui.view = hash;
   ui.booted = true;
