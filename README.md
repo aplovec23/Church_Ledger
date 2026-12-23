@@ -13,7 +13,7 @@ A phone-friendly web app for recording a church's weekly **tithes, offerings, se
 - **Import your Excel statements** – upload the "Statements of Accounts per Service" workbook (Settings, or Givers → Import). Each tab becomes a weekly report (Wednesday-only tabs join that week's Sunday), names become the givers list with spellings of the same person grouped together, and Cash On Hand is checked against the workbook.
 - **Givers list** – a database of names with fuzzy suggestions while typing (handles typos, initials, word order and titles like Bro./Sis./Ptr.). You can edit names, add other spellings, view each person's giving history, find **possible duplicates** and **merge** two or more names into one person. Import from pasted text, CSV or Excel. Export to CSV.
 - **Beginning balance** carries forward from the previous report automatically (can be entered manually for the first week).
-- **Save** (after the entries on Cash In and Cash Out, and on Sign-off) saves at once; entries also save as you type. Save and **Download** check whether the report is finished (it has entries, no review items left, and Counted and Verified names) and mark it **Complete**, or say what is left. A Complete report stays editable and goes back to Open if a later change leaves something to fix.
+- **Save** (after the entries on Cash In and Cash Out) saves at once and **locks** the report, like Submit. If something is left to fix (missing names, review items), it lists them and asks before locking. **Edit** / **Reopen to edit** unlocks it. **Download** also checks whether a report is finished and marks it **Complete**.
 - **Submit** locks a report; **Reopen** unlocks it.
 
 ## Files
@@ -42,13 +42,9 @@ Host the `web/` folder on any static host (GitHub Pages, Netlify, etc.). On a ph
 
 In Google Sheets: **File → Download → CSV** (or .xlsx). In the app: **Givers → Import → Upload CSV / Excel**. The column whose title contains "Name" is used; otherwise the first column.
 
-## Google Drive upload
-
-When the app is opened inside Claude and Google Drive is connected (claude.ai Settings → Connectors), **Settings → Google Drive** saves statements as Excel files to a Drive folder: the full-year workbook in the folder you choose, and one file per week in a "Weekly Statements" folder inside it. Each report has a **Save to Drive** button, and submitted reports upload automatically (can be turned off). Re-uploading replaces the earlier file (the old copy goes to Drive's trash).
-
 ## Portable copy with data
 
-**Settings → Google Drive → Save app copy + data to Drive** (or **Download app copy with data**) produces one `.html` file containing the whole app and every record. Opening it in a browser that has no ledger data yet loads that data automatically; after that it saves in that browser. A `.json` backup is saved alongside it and can be restored from **Settings → Restore from backup**.
+**Settings → Download app copy with data** produces one `.html` file containing the whole app and every record. Opening it in a browser that has no ledger data yet loads that data automatically; after that it saves in that browser. A `.json` backup (**Download backup**) can be restored from **Settings → Restore from backup**.
 
 ## Firebase hosting (Google sign-in, shared online data)
 
