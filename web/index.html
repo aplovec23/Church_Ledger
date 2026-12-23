@@ -110,6 +110,9 @@ main > *, .sheet-box > *, .statement > * { min-width: 0; }
 .pill.due { background: var(--warn-soft); color: var(--warn); }
 .pill.late { background: var(--out-soft); color: var(--out); }
 .pill.done { background: var(--head); color: var(--muted); }
+.pill.complete { background: var(--in-soft); color: var(--in); font-weight: 600; }
+.pill.complete::before { content: "✓ "; }
+.save-bar { margin-top: 12px; align-items: center; }
 .field { display: grid; gap: 4px; }
 .field input, .field select, .field textarea { border: 1px solid var(--line); background: var(--sheet); border-radius: 10px; padding: 10px 12px; min-height: 48px; width: 100%; font-size: 1.05rem; }
 .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px; align-items: start; }
@@ -428,6 +431,7 @@ function periodLabel(sun) {
 }
 function weekStatus(w) {
   if (w.status === "submitted") return { key: "done", text: "Submitted" };
+  if (markedComplete(w)) return { key: "complete", text: "Complete" };
   const t = todayISO(), dl = addDays(w.id, 1);
   if (t > dl) return { key: "late", text: "Overdue" };
   if (t === dl) return { key: "due", text: "Due today" };
@@ -1038,6 +1042,30 @@ function acctOf(r) { const a = r.account || ""; return UTIL_OLD.test(a) ? utilit
 function expenseTypes() {
   const list = state.settings.accounts || DEFAULT_ACCOUNTS;
   return list.flatMap((a) => UTIL_OLD.test(a) ? ["Utilities – Electricity", "Utilities – Water", "Utilities – Internet"] : [a]);
+}
+/** Is a weekly report finished? It needs entries, no review items left, and the Counted and Verified names. */
+function reportDone(w) {
+  const t = weekTotals(w), left = [];
+  const has = !!(t.receipts || t.disb || (w.cashIn || []).some((r) => rowTotal(r)) || (w.cashOut || []).some((r) => r.amount));
+  if (!has) left.push("No Cash In or Cash Out entries yet.");
+  left.push(...weekChecks(w));
+  const miss = [!String(w.preparedBy || "").trim() && "Counted", !String(w.countedBy || "").trim() && "Verified"].filter(Boolean);
+  if (miss.length) left.push(`Fill in the ${miss.join(" and ")} name${miss.length > 1 ? "s" : ""} on Sign-off.`);
+  return { ok: !left.length, has, left };
+}
+/** Complete: Save or Download found the report finished, and it still is. All funds: every fund's report is complete or submitted. */
+function markedComplete(w) {
+  if (w.fund === "all") { const ds = (w._docs || []).filter((d) => d && !d._draft); return !!ds.length && ds.every((d) => d.status === "submitted" || markedComplete(d)); }
+  return !!w.completeAt && reportDone(w).ok;
+}
+/** Save or Download: check whether the report is finished and mark it Complete (or no longer Complete). Returns the check, or null if it cannot be saved. */
+function checkComplete(w) {
+  if (!w || w.fund === "all" || w.status === "submitted" || !canEditFund(w.fund || "cash")) return null;
+  const r = reportDone(w);
+  if (w._draft && !r.has) return r; // nothing entered: do not save an empty report
+  if (r.ok) w.completeAt = w.completeAt || Date.now(); else delete w.completeAt;
+  Store.saveWeek(w);
+  return r;
 }
 function weekChecks(w) {
   const out = [], t = weekTotals(w);
@@ -2098,7 +2126,7 @@ function viewReport() {
   if (!seeAllFunds()) ui.sumAll = false;
   if (!reportTabs().includes(ui.tab)) ui.tab = reportTabs()[0];
   const tab = ui.tab, all = tab === "sum" && ui.sumAll;
-  const body = all ? sheetSummaryAll(id) : tab === "in" ? `<div class="row">${weeklyReportBtn()}</div>` + commentBanner(w) + sheetIn(w, locked) : tab === "out" ? `<div class="row">${weeklyReportBtn()}</div>` + commentBanner(w) + sheetOut(w, locked) : sheetSummary(w, locked);
+  const body = all ? sheetSummaryAll(id) : tab === "in" ? `<div class="row">${weeklyReportBtn()}</div>` + commentBanner(w) + sheetIn(w, locked) + saveBar(w, locked) : tab === "out" ? `<div class="row">${weeklyReportBtn()}</div>` + commentBanner(w) + sheetOut(w, locked) + saveBar(w, locked) : sheetSummary(w, locked);
   const fundBar = `<div class="fundbar" role="radiogroup" aria-label="Fund">${visibleFunds().map((f) => `<button class="btn ${!all && f === fund ? "on" : ""}" data-fund-pick="${f}" role="radio" aria-checked="${!all && f === fund}">${esc(fundLabel(f))}</button>`).join("")}
     ${tab === "sum" && seeAllFunds() ? `<button class="btn ${all ? "on" : ""}" data-fund-pick="all" role="radio" aria-checked="${all}">All funds</button>` : ""}</div>`;
   return `
@@ -2124,6 +2152,12 @@ function viewReport() {
       ${body}
     </div>
   </div>`;
+}
+/** Save button after the entries. Entries also save as they are typed; Save saves now and checks whether the report is finished. */
+function saveBar(w, locked) {
+  if (locked) return "";
+  const done = markedComplete(w);
+  return `<div class="row save-bar"><span class="small muted">${done ? "✓ Report complete. Submit it on Sign-off when ready." : "Entries also save as you type."}</span><span class="spacer"></span><button class="btn primary" data-action="save-week">Save</button></div>`;
 }
 const letters = (from, n) => Array.from({ length: n }, (_, i) => `<th>${String.fromCharCode(65 + from + i)}</th>`).join("") + "<th></th>";
 
@@ -2338,7 +2372,8 @@ function sheetSummary(w, locked) {
     </div>
     ${reviewBlock(w)}
   </div>
-  <div class="row">${w.status === "submitted" ? (canEditFund(w.fund) ? `<button class="btn" data-action="reopen">Reopen to edit</button>` : "") : locked ? "" : `<button class="btn primary" data-action="submit">Submit report</button>`}
+  ${w.status !== "submitted" && !locked && w.completeAt && !markedComplete(w) ? `<div class="panel small"><b>No longer complete.</b> Left to do:<ul>${reportDone(w).left.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}
+  <div class="row">${w.status === "submitted" ? (canEditFund(w.fund) ? `<button class="btn" data-action="reopen">Reopen to edit</button>` : "") : locked ? "" : `<button class="btn" data-action="save-week">Save</button><button class="btn primary" data-action="submit">Submit report</button>`}
     <span class="spacer"></span>${locked ? "" : `<button class="btn danger small" data-action="del-week">Delete this report</button>`}</div>`}`;
 }
 
@@ -2742,8 +2777,17 @@ function action(a) {
       const r = { id: uid("x"), date: last?.date || (todayISO() <= w.id && todayISO() >= addDays(w.id, -6) ? todayISO() : w.id), voucher: nextVoucher(w), description: "", account: "", receivedBy: "", amount: 0 };
       mutateWeek((w) => w.cashOut.push(r)); document.getElementById("am_" + r.id)?.focus(); return;
     }
-    case "xlsx": return rangeDialog(w && w.id);
-    case "xlsx-range": return rangeDialog(ui.view === "report" ? ui.weekId : null);
+    case "save-week": {
+      const r = checkComplete(w); if (!r) return toast("This report cannot be changed.");
+      if (w._draft && !r.has) return toast("Nothing to save yet.");
+      render();
+      return r.ok ? toast("Saved · Report complete ✓") : toast(`Saved. Not complete yet: ${r.left[0]}${r.left.length > 1 ? ` (+${r.left.length - 1} more)` : ""}`);
+    }
+    case "xlsx": case "xlsx-range": {
+      const id = a === "xlsx" ? w && w.id : ui.view === "report" ? ui.weekId : null;
+      if (id && w && ui.view === "report" && !(ui.tab === "sum" && ui.sumAll)) { const was = markedComplete(w), r = checkComplete(w); if (r && r.ok && !was) { render(); toast("Report complete ✓"); } else if (r && was !== markedComplete(w)) render(); }
+      return rangeDialog(id);
+    }
     case "add-past": return addPastDialog();
     case "add-tr": { const others = fundIds().filter((f) => f !== w.fund); const x = { id: uid("t"), date: todayISO() <= w.id && todayISO() >= addDays(w.id, -6) ? todayISO() : w.id, amount: 0, to: others[0], note: "" };
       mutateWeek((w) => w.transfers.push(x)); return; }
