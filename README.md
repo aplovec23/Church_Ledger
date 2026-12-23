@@ -13,6 +13,7 @@ A phone-friendly web app for recording a church's weekly **tithes, offerings, se
 - **Import your Excel statements** – upload the "Statements of Accounts per Service" workbook (Settings, or Givers → Import). Each tab becomes a weekly report (Wednesday-only tabs join that week's Sunday), names become the givers list with spellings of the same person grouped together, and Cash On Hand is checked against the workbook.
 - **Givers list** – a database of names with fuzzy suggestions while typing (handles typos, initials, word order and titles like Bro./Sis./Ptr.). You can edit names, add other spellings, view each person's giving history, find **possible duplicates** and **merge** two or more names into one person. Import from pasted text, CSV or Excel. Export to CSV.
 - **Beginning balance** carries forward from the previous report automatically (can be entered manually for the first week).
+- **Save** (after the entries on Cash In and Cash Out, and on Sign-off) saves at once; entries also save as you type. Save and **Download** check whether the report is finished (it has entries, no review items left, and Counted and Verified names) and mark it **Complete**, or say what is left. A Complete report stays editable and goes back to Open if a later change leaves something to fix.
 - **Submit** locks a report; **Reopen** unlocks it.
 
 ## Files
